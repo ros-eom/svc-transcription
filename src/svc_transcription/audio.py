@@ -19,6 +19,7 @@ from .errors import EnvError, InputError
 
 AUDIO_EXTS = {".m4a", ".mp3", ".wav", ".aac", ".flac", ".ogg", ".opus", ".webm", ".mp4", ".caf", ".aiff", ".aif"}
 SAMPLE_RATE = 16000
+MIN_DURATION_S = 1.0  # 이보다 짧으면 Whisper가 빈 소리에서 문장을 지어내기 쉽다(2026-11-08 확인)
 WAV_BYTES_PER_S = SAMPLE_RATE * 2  # 16-bit 모노
 
 
@@ -66,6 +67,8 @@ def probe(path: Path) -> ProbeInfo:
         duration = 0.0
     if duration <= 0:
         raise InputError("음성 길이를 알 수 없다")
+    if duration < MIN_DURATION_S:
+        raise InputError("음성이 너무 짧다(1초 미만)")
     tags = {k.lower(): v for k, v in (fmt.get("tags") or {}).items()}
     return ProbeInfo(duration=duration, creation_time=tags.get("creation_time"))
 

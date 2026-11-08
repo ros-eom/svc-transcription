@@ -27,7 +27,7 @@ uv run pytest -m "not gateway" --junitxml=.reports/unit.xml
 uv run pytest -m gateway --junitxml=.reports/gateway.xml
 ```
 
-- 합성 음성은 `say -v Eddy`로 테스트 시점에 만든다(저장소에 커밋하지 않음): 짧은 것(약 1분), 긴 것(약 21분).
+- 합성 음성은 `say -v Yuna`로 테스트 시점에 만든다(저장소에 커밋하지 않음): 짧은 것(약 1분), 긴 것(약 21분).
 - 게이트웨이가 꺼져 있으면 실패가 아니라 건너뜀(skip)으로 표시된다.
 - 확인 항목: 전체 흐름(전사 → 회의록), 이어서 처리(중간에 프로세스를 죽인 뒤 `--resume`), Ollama를 끈 상태에서
   `st refine`이 종료 코드 4로 끝나는지(수동 단계: `ollama stop`이나 앱 종료 후 해당 테스트만 실행).

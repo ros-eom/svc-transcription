@@ -95,3 +95,9 @@ def test_cut_produces_chunk_files(tmp_path):
     paths = audio.cut(w, plan, tmp_path / "chunks")
     assert [p.name for p in paths] == ["000.wav", "001.wav", "002.wav"]
     assert abs(audio.probe(paths[0]).duration - 5.0) < 0.1
+
+
+@pytest.mark.scenario("EDGE-corrupt")
+def test_probe_rejects_too_short(tmp_path):
+    with pytest.raises(InputError):
+        audio.probe(make_wav(tmp_path / "blip.wav", 0.3))

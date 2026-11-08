@@ -120,7 +120,7 @@ Phase 0 결과. 0단계 실측(2026-11-08, M1 Pro)과 svc-ai-gateway 코드·설
   - ① 단위·시나리오 테스트(`tests/unit`, `tests/scenario`): 게이트웨이를 `respx`로 모킹한다. 네트워크가 없어도
     통과해야 한다. 각 테스트에 `@pytest.mark.scenario("US1-AS2")` 표시를 붙인다.
   - ② 통합 테스트(`tests/integration`, marker `gateway`): 실제 게이트웨이를 쓴다. `/health/liveliness`가 실패하면
-    건너뛴다. 합성 음성은 `say -v Eddy`(한국어)로 `tests/fixtures/scripts/*.txt` 대본에서 테스트 시점에 만들고,
+    건너뛴다. 합성 음성은 `say -v Yuna`(한국어. Eddy는 이 Mac에서 0.01초짜리 빈 음성을 내서 쓰지 않는다, 2026-11-08 확인)로 `tests/fixtures/scripts/*.txt` 대본에서 테스트 시점에 만들고,
     pytest 캐시 디렉토리에 둔다(저장소에 음성을 커밋하지 않음). 20분 음성은 대본 문장과 1~3초 무음을 이어 만든다.
   - ③ 인수 검증: 실제 회의 2~3개를 `st transcribe`·`st refine`으로 처리하고, `scripts/eval_report.py`가 작업
     지표(jobs/*.json)와 pytest 결과(junit xml)를 모아 `evaluation.md` 초안을 만든다. 내용 판정은 사용자가 채운다.
