@@ -8,10 +8,10 @@
 - 2단계 통합(실제 게이트웨이 + `say -v Yuna` 합성 음성): `uv run pytest -m gateway --junitxml=.reports/gateway.xml`. Ollama를 끈 수동 테스트는 `-m gateway_manual`
 - 시나리오 커버리지: `uv run python scripts/scenario_coverage.py` (quickstart.md 표의 1단계 ID마다 `scenario(...)` 테스트가 있어야 통과)
 - 평가 보고서: `uv run python scripts/eval_report.py` → specs/001-…/evaluation.md
-- 커밋 전: `bash scripts/privacy_check.sh` (홈 경로·이메일·토큰·저장소 안 음성 파일 검사)
+- 커밋 전: `bash scripts/privacy_check.sh` (홈 경로·이메일·토큰·저장소 안 음성 파일 검사). `.githooks/pre-commit`이 자동 실행한다. 새 클론은 `git config core.hooksPath .githooks`
 
 ## Conventions
-- **에이전트는 실제 회의 전사·회의록 본문을 읽지 않는다**(`cat`, Read, grep 포함). 읽은 내용은 Anthropic으로 전송된다. 지표(`st status --json`, jobs/*.json의 metrics, 머리말의 type·duration_s·windows·warnings)만 확인하고 내용 품질은 사용자가 판단한다. 합성 음성으로 만든 테스트 문서는 읽어도 된다.
+- **에이전트는 실제 회의 전사·회의록 본문을 읽지 않는다**(`cat`, Read, grep 포함). 읽은 내용은 Anthropic으로 전송된다. 지표(`st status --json`, jobs/*.json의 metrics)만 확인하고 내용 품질은 사용자가 판단한다. 두 루트 밖(pytest 임시 폴더 등)의 합성 테스트 문서는 읽어도 된다. `.claude/hooks/block-meeting-content.py`(PreToolUse)가 DOCS_ROOT·AUDIO_ROOT 읽기를 막는다(jobs/ 제외).
 - 실제 회의 녹음은 대화에 첨부하지 않고 `~/st-data/audio/inbox/`에 둔다. 저장소 안에는 어떤 음성도 두지 않는다(tests/fixtures 제외).
 - 게이트웨이 키, 로컬 절대 경로(`/Users/…`), 이메일을 커밋하지 않는다. `.env.example`에는 `~` 표기만 쓴다.
 - 오류·로그 메시지에 전사 본문, 키, 응답 본문을 넣지 않는다. 로그는 `logging.ALLOWED_EXTRAS`의 필드만 남긴다.

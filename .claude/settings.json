@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(~/st-data/docs/**)",
+      "Read(~/st-data/audio/*/chunks/**)",
+      "Read(~/st-data/audio/*/segments.json)",
+      "Read(~/st-data/audio/*/refine/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash|NotebookRead",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-meeting-content.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

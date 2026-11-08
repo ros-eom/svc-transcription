@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# 커밋 전 개인정보 검사(홈 경로·이메일·토큰·음성 파일). 설치: git config core.hooksPath .githooks
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if ! bash scripts/privacy_check.sh; then
+  echo "pre-commit: privacy_check 실패로 커밋을 멈췄다. 위 경로를 고친 뒤 다시 커밋한다." >&2
+  exit 1
+fi

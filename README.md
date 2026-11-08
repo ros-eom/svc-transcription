@@ -103,6 +103,7 @@ uv run pytest                                   # 1단계: 모킹 테스트
 uv run pytest -m gateway                        # 2단계: 실제 게이트웨이 + 합성 음성(say -v Yuna)
 uv run python scripts/scenario_coverage.py      # 시나리오별 테스트 존재 확인
 bash scripts/privacy_check.sh                   # 커밋 전 개인정보 검사
+git config core.hooksPath .githooks             # 커밋할 때 위 검사를 자동 실행(클론마다 한 번)
 ```
 
 설계 문서: [specs/001-local-transcribe-refine/](specs/001-local-transcribe-refine/) (spec, plan, research, tasks, quickstart).
