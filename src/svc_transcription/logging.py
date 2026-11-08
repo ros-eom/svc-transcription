@@ -40,7 +40,7 @@ def get_logger() -> logging.Logger:
 
 
 def error_summary(exc: BaseException) -> dict:
-    status = getattr(exc, "status_code", None)
+    status = getattr(exc, "http_status", None) or getattr(exc, "status_code", None)
     return {"type": type(exc).__name__, "http_status": status}
 
 

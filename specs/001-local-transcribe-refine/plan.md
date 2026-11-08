@@ -16,7 +16,7 @@
 
 **Language/Version**: Python 3.12+ (uv 관리. 시스템 Python 3.9는 쓰지 않음)
 
-**Primary Dependencies**: openai(게이트웨이 호출), typer(CLI), watchdog(감시), pyyaml(머리말), jsonschema(계약 검사),
+**Primary Dependencies**: httpx(게이트웨이 호출), typer(CLI), watchdog(감시), pyyaml(머리말), jsonschema(계약 검사),
 python-dotenv(설정). 시스템 ffmpeg/ffprobe 9.x. 개발: pytest, respx
 
 **Storage**: 파일만. `DOCS_ROOT`(md), `AUDIO_ROOT`(음성, 구간 결과, jobs JSON). DB 없음

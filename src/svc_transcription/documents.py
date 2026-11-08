@@ -141,3 +141,79 @@ def sha256_file(path: Path) -> str:
         for b in iter(lambda: f.read(1 << 20), b""):
             h.update(b)
     return h.hexdigest()
+
+
+def rename_meeting(docs_root: Path, target: Path, new_title: str, audio_root: Path | None = None) -> Path:
+    """회의 디렉토리와 그 안 문서 이름을 바꾼다. prefix는 유지한다(FR-032).
+
+    전사 머리말 title(title_source: user), 정제 문서의 source 링크와 title, recording.json의 문서 경로를 함께 바꾼다.
+    """
+    from .sanitize import sanitize_title
+
+    root = docs_root.resolve()
+    target = Path(nfc(str(target))).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise InputError("문서 폴더 밖의 경로다") from None
+    mdir = target if target.is_dir() else target.parent
+    if not mdir.is_dir() or mdir == root:
+        raise InputError("회의 디렉토리를 찾을 수 없다")
+    name = nfc(mdir.name)
+    pfx = name[:15]
+    old_title = name[16:]
+    if not PREFIX_RE.match(pfx) or not old_title:
+        raise InputError("회의 디렉토리 이름이 '<YYYY-MM-DD HHmm> <제목>' 형식이 아니다")
+    new_title = nfc(new_title).strip()
+    if not new_title:
+        raise InputError("새 제목이 비어 있다")
+    new_dir = mdir.parent / safe_name(f"{pfx} {new_title}")
+    if new_dir.exists() and new_dir.resolve() != mdir.resolve():
+        raise InputError("같은 이름의 회의 디렉토리가 이미 있다")
+    fm_title = sanitize_title(new_title) or "회의"
+    old_stem, new_stem = f"{pfx} {old_title} ", safe_name(f"{pfx} {new_title}") + " "
+
+    renames: list[tuple[Path, Path]] = []
+    for doc in sorted(mdir.glob("*.md")):
+        dname = nfc(doc.name)
+        new_name = new_stem + dname[len(old_stem):] if dname.startswith(old_stem) else dname
+        try:
+            fm, body = read_doc(doc)
+        except InputError:
+            fm = None
+        if fm and fm.get("schema") == "st/transcript@1":
+            fm["title"], fm["title_source"] = fm_title, "user"
+        elif fm and fm.get("schema") == "st/refined@1":
+            src = str(fm.get("source", ""))
+            inner = src[2:-2] if src.startswith("[[") and src.endswith("]]") else ""
+            if inner.startswith(old_stem):
+                fm["source"] = f"[[{new_stem}{inner[len(old_stem):]}]]"
+            fm["title"] = f"{fm_title} {KIND_KO.get(fm.get('type'), '')}".strip()
+        if fm and fm.get("schema") in ("st/transcript@1", "st/refined@1"):
+            validate_frontmatter(fm)
+            atomic_write(doc, render(fm, body))
+        if new_name != dname:
+            renames.append((doc, doc.with_name(new_name)))
+    for old, new in renames:
+        old.rename(new)
+    if new_dir != mdir:
+        mdir.rename(new_dir)
+
+    if audio_root is not None:
+        old_rel = mdir.relative_to(root).as_posix() + "/"
+        new_rel = new_dir.relative_to(root).as_posix() + "/"
+        mapping = {nfc(o.name): n.name for o, n in renames}
+        for rec_path in audio_root.glob("*/recording.json"):
+            rec = json.loads(rec_path.read_text(encoding="utf-8"))
+            changed = False
+            out = []
+            for t in rec.get("transcripts", []):
+                if t.startswith(old_rel):
+                    fname = t[len(old_rel):]
+                    t = new_rel + mapping.get(fname, fname)
+                    changed = True
+                out.append(t)
+            if changed:
+                rec["transcripts"] = out
+                atomic_write(rec_path, json.dumps(rec, ensure_ascii=False, indent=1))
+    return new_dir

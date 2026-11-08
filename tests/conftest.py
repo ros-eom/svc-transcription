@@ -58,6 +58,20 @@ def make_wav(path: Path, seconds: float, silences: list[tuple[float, float]] | N
     return path
 
 
+def make_m4a(path: Path, seconds: float, silences: list[tuple[float, float]] | None = None,
+             creation_time: str | None = "2026-11-08T01:30:00Z") -> Path:
+    """make_wav 결과를 AAC m4a로 바꾼다. creation_time 메타데이터(UTC)를 넣을 수 있다."""
+    import subprocess
+
+    wav = make_wav(path.with_suffix(".src.wav"), seconds, silences)
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-c:a", "aac", "-b:a", "64k"]
+    if creation_time:
+        cmd += ["-metadata", f"creation_time={creation_time}"]
+    subprocess.run(cmd + [str(path)], check=True)
+    wav.unlink()
+    return path
+
+
 def wav_duration_from_bytes(data: bytes) -> float:
     start = data.find(b"RIFF")
     if start < 0:
@@ -166,7 +180,9 @@ class FakeGateway:
                                      "authorization": request.headers.get("authorization")}))
         idx = self._stt_count
         self._stt_count += 1
-        result = self.stt_handler(idx, duration) if self.stt_handler else _default_stt(duration)
+        result = self.stt_handler(idx, duration) if self.stt_handler else None
+        if result is None:  # 핸들러가 None이면 기본 응답
+            result = _default_stt(duration)
         if isinstance(result, Exception):
             raise result
         if isinstance(result, httpx.Response):
@@ -179,7 +195,9 @@ class FakeGateway:
         m = re.search(r"단계:\s*([a-z-]+)", system)
         stage = m.group(1) if m else None
         self.calls.append(Call("chat", model=body.get("model"), stage=stage, body=body))
-        result = self.chat_handler(stage, body) if self.chat_handler else _default_chat(stage, body)
+        result = self.chat_handler(stage, body) if self.chat_handler else None
+        if result is None:
+            result = _default_chat(stage, body)
         if isinstance(result, Exception):
             raise result
         if isinstance(result, httpx.Response):

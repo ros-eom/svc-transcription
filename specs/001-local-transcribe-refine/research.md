@@ -4,13 +4,14 @@ Phase 0 결과. 0단계 실측(2026-11-08, M1 Pro)과 svc-ai-gateway 코드·설
 
 ## R1. 게이트웨이 호출 방식
 
-- **Decision**: OpenAI 호환 SDK(`openai`)로 `GATEWAY_BASE_URL/v1`을 호출한다. STT는
-  `audio.transcriptions.create(model="stt", language="ko", response_format="verbose_json")`, 정제는
-  `chat.completions.create(model="private", ...)`를 쓴다. SDK 자체 재시도는 끄고(`max_retries=0`)
-  재시도 정책은 직접 구현한다. 클라이언트 timeout은 130초다(게이트웨이 timeout 120초 + 여유).
-- **Rationale**: 게이트웨이 키는 `/v1/audio/transcriptions`와 `/v1/chat/completions`만 허용한다. SDK가
-  multipart 조립을 맡는다. 503 Retry-After, 413, timeout마다 다르게 대응해야 해서 SDK 기본 재시도는 맞지 않는다.
-- **Alternatives**: httpx로 직접 호출하면 의존성은 줄지만 multipart와 응답 모델을 직접 다뤄야 한다.
+- **Decision**: httpx로 OpenAI 호환 경로를 직접 호출한다. STT는 `POST /v1/audio/transcriptions`(multipart,
+  `model=stt`, `language=ko`, `response_format=verbose_json`), 정제는 `POST /v1/chat/completions`(`model=private`)를
+  쓴다. 숨은 재시도는 없고 재시도 정책은 직접 구현한다. 클라이언트 timeout은 130초다(게이트웨이 timeout 120초 + 여유).
+- **Rationale**: 게이트웨이 키는 `/v1/audio/transcriptions`와 `/v1/chat/completions`만 허용한다. 503 Retry-After,
+  413, timeout마다 다르게 대응해야 한다. multipart 조립과 응답 JSON 읽기는 httpx로 충분하다.
+- **Alternatives**: OpenAI SDK(`openai`). 처음에는 이것으로 정했으나 구현 중(2026-11-08) SDK 3.x가 자체 전송
+  계층(`httpx2`)을 써서 respx 모킹을 우회하는 것을 확인했다. 테스트 요청이 실제 로컬 게이트웨이에 닿았다(가짜 키라
+  401, 합성 사인파만 전송). 모킹 가능성(constitution VI)을 지키려고 httpx 직접 호출로 바꿨다.
   `/v1/messages`(Anthropic 형식)는 OpenAI 형식보다 이점이 없다.
 - **확인된 게이트웨이 동작**: STT 응답은 response_format과 관계없이 text, language, duration, segments를
   포함한다. `private`에는 num_ctx 16384가 설정돼 있고, 캐시 no-cache·no-store를 게이트웨이가 강제한다.
@@ -128,5 +129,5 @@ Phase 0 결과. 0단계 실측(2026-11-08, M1 Pro)과 svc-ai-gateway 코드·설
 ## R15. 패키징
 
 - **Decision**: `pyproject.toml`(uv, `requires-python >=3.12`), 패키지 `src/svc_transcription`, 콘솔 스크립트 `st = "svc_transcription.cli:app"`. 시스템
-  Python은 3.9라서 uv가 3.12를 관리한다. 의존성은 openai, typer, watchdog, pyyaml, jsonschema, python-dotenv,
+  Python은 3.9라서 uv가 3.12를 관리한다. 의존성은 httpx, typer, watchdog, pyyaml, jsonschema, python-dotenv,
   개발용은 pytest, respx.

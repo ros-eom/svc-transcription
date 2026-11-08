@@ -2,9 +2,6 @@
 
 import logging
 
-import httpx
-import openai
-
 from svc_transcription import logging as stlog
 
 
@@ -20,13 +17,13 @@ def test_filter_drops_disallowed_extras(caplog):
 
 def test_log_exception_records_type_and_status_only(caplog):
     log = stlog.get_logger()
-    req = httpx.Request("POST", "http://127.0.0.1:4000/v1/chat/completions")
-    resp = httpx.Response(500, request=req, json={"error": {"message": "회의 내용이 담긴 오류 본문"}})
-    exc = openai.InternalServerError("회의 내용이 담긴 오류 본문", response=resp, body=None)
+    from svc_transcription.errors import LocalModelUnavailable
+
+    exc = LocalModelUnavailable("회의 내용이 담긴 오류 본문", http_status=500)
     with caplog.at_level(logging.INFO, logger="st"):
         stlog.log_exception(log, exc, job_id="j")
     text = caplog.text
-    assert "InternalServerError" in text and "500" in text
+    assert "LocalModelUnavailable" in text and "500" in text
     assert "회의 내용" not in text
 
 

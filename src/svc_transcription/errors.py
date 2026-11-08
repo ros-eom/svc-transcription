@@ -8,6 +8,10 @@ class StError(Exception):
 
     exit_code = 1
 
+    def __init__(self, message: str = "", *, http_status: int | None = None):
+        super().__init__(message)
+        self.http_status = http_status
+
 
 class ProcessingError(StError):
     """처리 실패(게이트웨이 오류, 구간 실패). 작업은 failed로 남고 --resume 가능."""
