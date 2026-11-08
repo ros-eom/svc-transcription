@@ -57,20 +57,30 @@ def transcribe(
     audio: Path = typer.Argument(..., help="음성 파일 경로"),
     dest: str = typer.Option("회의", "--dest", help="DOCS_ROOT 기준 상위 폴더"),
     title: Optional[str] = typer.Option(None, "--title", help="이름의 <제목> 부분"),
+    refine_tpl: Optional[list[str]] = typer.Option(None, "--refine", help="전사 후 이어서 정제(여러 번 가능)"),
     resume: bool = typer.Option(False, "--resume", help="끝나지 않은 작업을 이어서"),
     force: bool = typer.Option(False, "--force", help="이미 전사돼 있어도 다시 전사"),
     json_out: bool = typer.Option(False, "--json", help="결과를 stdout JSON으로"),
 ) -> None:
     """녹음을 전사 문서로 만든다."""
+    from . import refine as rf
     from . import transcribe as tr
 
     def run(s: config.Settings) -> int:
+        templates = list(dict.fromkeys(refine_tpl or []))
+        for t in templates:  # 전사를 시작하기 전에 템플릿 이름부터 확인
+            rf.load_template(None, t)
         res = tr.transcribe(s, audio, parent=dest, title=title, force=force, resume=resume, progress=info)
         rel = tr.rel_doc(s, res.doc_path)
         info(f"이미 전사돼 있다: {rel}" if res.duplicate else f"전사 문서: {rel}")
+        refined = []
+        for t in templates:
+            r = rf.refine(s, res.doc_path, t, progress=info)
+            refined.append({"template": t, "doc": tr.rel_doc(s, r.doc_path), "warnings": len(r.warnings)})
+            info(f"정제 문서: {refined[-1]['doc']}" + (f" (형식 경고 {len(r.warnings)}건)" if r.warnings else ""))
         if json_out:
             emit_json({"doc": rel, "audio_id": res.audio_id, "job_id": res.job_id,
-                       "duplicate": res.duplicate, "metrics": res.metrics})
+                       "duplicate": res.duplicate, "metrics": res.metrics, "refined": refined})
         return 0
 
     run_command(run)
@@ -90,3 +100,39 @@ def rename(
         return 0
 
     run_command(run)
+
+
+@app.command()
+def refine(
+    transcript: Path = typer.Argument(..., help="전사 문서(.md)"),
+    template: str = typer.Option(..., "--template", help="minutes / summary / actions"),
+    allow_cloud: bool = typer.Option(False, "--allow-cloud", help="이번 실행에 한해 클라우드 별칭(smart) 허용"),
+    force: bool = typer.Option(False, "--force", help="같은 이름의 정제 문서를 덮어씀"),
+    resume: bool = typer.Option(False, "--resume", help="완료된 구간을 재사용해 이어서"),
+    json_out: bool = typer.Option(False, "--json", help="결과를 stdout JSON으로"),
+) -> None:
+    """전사 문서를 템플릿으로 정제한다(기본 로컬 모델)."""
+    from . import refine as rf
+    from .transcribe import rel_doc
+
+    def run(s: config.Settings) -> int:
+        if allow_cloud:
+            info("주의: --allow-cloud — 이번 정제는 클라우드 모델(smart)로 보낸다")
+        r = rf.refine(s, transcript, template, allow_cloud=allow_cloud, force=force, resume=resume, progress=info)
+        rel = rel_doc(s, r.doc_path)
+        info(f"정제 문서: {rel}" + (f" (형식 경고 {len(r.warnings)}건)" if r.warnings else ""))
+        if json_out:
+            emit_json({"doc": rel, "job_id": r.job_id, "windows": r.windows, "warnings": r.warnings,
+                       "metrics": r.metrics})
+        return 0
+
+    run_command(run)
+
+
+@app.command()
+def templates() -> None:
+    """사용 가능한 정제 템플릿을 보여 준다."""
+    from . import refine as rf
+
+    for t in rf.list_templates():
+        typer.echo(f"{t.name:<10} v{t.version}  {t.description}")

@@ -117,14 +117,14 @@ class GatewayClient:
                                   timeout=httpx.Timeout(CHAT_TIMEOUT_S, connect=CONNECT_TIMEOUT_S))
         except httpx.HTTPError:  # 연결 실패·timeout
             if local:
-                raise LocalModelUnavailable("로컬 모델(private)에 닿지 않는다") from None
+                raise LocalModelUnavailable("로컬 모델(private)에 닿지 않는다. Ollama와 게이트웨이 상태를 확인한다(클라우드로 넘기지 않았다)") from None
             raise GatewayUnavailable("게이트웨이에 연결할 수 없다") from None
         code = resp.status_code
         if code in (401, 403):
             raise EnvError("게이트웨이 키가 거부됐다")
         if code != 200:
             if local and (code >= 500 or code == 404):
-                raise LocalModelUnavailable(f"로컬 모델(private) 사용 불가({code})", http_status=code)
+                raise LocalModelUnavailable(f"로컬 모델(private) 사용 불가({code}). Ollama와 게이트웨이 상태를 확인한다(클라우드로 넘기지 않았다)", http_status=code)
             raise ProcessingError(f"정제 요청 실패({code})", http_status=code)
         try:
             choices = resp.json().get("choices") or []

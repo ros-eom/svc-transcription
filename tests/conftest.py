@@ -263,3 +263,24 @@ def settings(env):
 def gw():
     with respx.mock(base_url=BASE_URL, assert_all_called=False) as router:
         yield FakeGateway(router)
+
+
+# ---------------------------------------------------------------- 합성 전사 문서
+
+
+def make_transcript(docs: Path, paras: list[tuple[float, str]] | None = None, *, parent: str = "회의",
+                    pfx: str = "2026-11-08 1030", title: str = "주간회의", audio_id: str = "a1b2c3d4e5f6") -> Path:
+    """정제 테스트용 전사 문서를 계약대로 만든다(내용은 합성)."""
+    from svc_transcription.documents import write_doc
+    from svc_transcription.transcript import Paragraph, render_body
+
+    paras = paras if paras is not None else [(i * 60.0, f"합성 문단 {i}입니다.") for i in range(5)]
+    fm = {
+        "schema": "st/transcript@1", "type": "transcript", "title": title, "title_source": "user",
+        "summary": "", "audio_id": audio_id, "recorded_at": "2026-11-08T10:30:00+09:00",
+        "recorded_at_source": "metadata", "duration_s": int(paras[-1][0]) + 30 if paras else 0,
+        "language": "ko", "model": "stt", "created_at": "2026-11-08T11:00:00+09:00",
+    }
+    path = docs / parent / f"{pfx} {title}" / f"{pfx} {title} 전사.md"
+    body = render_body([Paragraph(s, t) for s, t in paras])
+    return write_doc(path, fm, body, force=False)
