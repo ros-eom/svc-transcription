@@ -168,3 +168,27 @@ def watch(
         return 0
 
     run_command(run)
+
+
+@app.command()
+def status(json_out: bool = typer.Option(False, "--json", help="결과를 stdout JSON으로")) -> None:
+    """작업 상태와 다시 만들어야 할 정제 문서를 보여 준다."""
+    from .status import collect
+
+    def run(s: config.Settings) -> int:
+        data = collect(s)
+        if json_out:
+            emit_json(data)
+            return 0
+        typer.echo("작업:" if data["jobs"] else "작업: 없음")
+        for j in data["jobs"]:
+            err = f"  오류 {j['error']['type']} (구간 {j['error']['chunk']})" if j.get("error") else ""
+            typer.echo(f"  {j['job_id']}  {j['kind']:<10} {j['status']:<7} "
+                       f"{j['chunks_done']}/{j['chunks_total']}  {j['updated_at']}{err}")
+        typer.echo("다시 만들 정제 문서:" if data["stale"] else "다시 만들 정제 문서: 없음")
+        reasons = {"source_changed": "전사가 바뀜", "source_missing": "전사를 찾을 수 없음"}
+        for d in data["stale"]:
+            typer.echo(f"  {d['doc']}  ({reasons[d['reason']]})")
+        return 0
+
+    run_command(run)

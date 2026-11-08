@@ -142,14 +142,14 @@ marker를 붙인다. 실제 게이트웨이를 쓰는 테스트에는 `@pytest.m
 
 ### Tests for User Story 4
 
-- [ ] T044 [P] [US4] Write `tests/scenario/test_us4_resume_status.py`: US4-AS1 (12 chunks, connection error at chunk index 6 → exit 1 and job `failed`; `st transcribe <same file> --resume` sends STT only for chunks 6–11, final transcript identical to an uninterrupted run), refine `--resume` reuses saved windows, US4-AS2 (edit one character of the transcript → `st status` lists the minutes doc as stale via `source_sha256`), US4-AS3 (`st status --json` shows `kind`, `status`, `chunks_done/chunks_total`, `updated_at`); a 3-hour recording (36 mocked chunks) reports progress after each chunk and completes (`EDGE-long`) (FR-007, FR-021)
-- [ ] T045 [US4] Run US4 tests and confirm failures
+- [X] T044 [P] [US4] Write `tests/scenario/test_us4_resume_status.py`: US4-AS1 (12 chunks, connection error at chunk index 6 → exit 1 and job `failed`; `st transcribe <same file> --resume` sends STT only for chunks 6–11, final transcript identical to an uninterrupted run), refine `--resume` reuses saved windows, US4-AS2 (edit one character of the transcript → `st status` lists the minutes doc as stale via `source_sha256`), US4-AS3 (`st status --json` shows `kind`, `status`, `chunks_done/chunks_total`, `updated_at`); a 3-hour recording (36 mocked chunks) reports progress after each chunk and completes (`EDGE-long`) (FR-007, FR-021)
+- [X] T045 [US4] Run US4 tests and confirm failures
 
 ### Implementation for User Story 4
 
-- [ ] T046 [US4] Implement resume in `src/svc_transcription/transcribe.py` and `src/svc_transcription/refine.py` using `jobs.find_resumable` and existing `chunks/NNN.json` / `refine/.../W.json` (FR-007)
-- [ ] T047 [US4] Implement `st status [--json]` in `src/svc_transcription/cli.py`: scan `AUDIO_ROOT/jobs/*.json` and refined docs under DOCS_ROOT comparing `source_sha256` with the current transcript sha256 (FR-021)
-- [ ] T048 [US4] Run US4 tests until green; run `bash scripts/privacy_check.sh`; commit
+- [X] T046 [US4] Implement resume in `src/svc_transcription/transcribe.py` and `src/svc_transcription/refine.py` using `jobs.find_resumable` and existing `chunks/NNN.json` / `refine/.../W.json` (FR-007)
+- [X] T047 [US4] Implement `st status [--json]` in `src/svc_transcription/cli.py`: scan `AUDIO_ROOT/jobs/*.json` and refined docs under DOCS_ROOT comparing `source_sha256` with the current transcript sha256 (FR-021)
+- [X] T048 [US4] Run US4 tests until green; run `bash scripts/privacy_check.sh`; commit
 
 ---
 
