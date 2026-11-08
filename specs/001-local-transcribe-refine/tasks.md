@@ -123,14 +123,14 @@ marker를 붙인다. 실제 게이트웨이를 쓰는 테스트에는 `@pytest.m
 
 ### Tests for User Story 3
 
-- [ ] T039 [P] [US3] Write `tests/scenario/test_us3_watch.py` (watcher with injectable stable-check interval, e.g. 0.1s): US3-AS1 (file is picked up only after its size stops changing, transcript created in default dir, file moved from inbox to `AUDIO_ROOT/<audio_id>/original.<ext>`), US3-AS2 (three files → processed strictly one at a time, recorder shows no overlapping STT calls), US3-AS3 (non-audio file stays in inbox, reason written to `inbox/.rejected/<name>.reason`); also: files present at start are processed, hidden files and `.download`/`.part` ignored (`EDGE-partial-copy`) (FR-020)
-- [ ] T040 [US3] Run US3 tests and confirm failures
+- [X] T039 [P] [US3] Write `tests/scenario/test_us3_watch.py` (watcher with injectable stable-check interval, e.g. 0.1s): US3-AS1 (file is picked up only after its size stops changing, transcript created in default dir, file moved from inbox to `AUDIO_ROOT/<audio_id>/original.<ext>`), US3-AS2 (three files → processed strictly one at a time, recorder shows no overlapping STT calls), US3-AS3 (non-audio file stays in inbox, reason written to `inbox/.rejected/<name>.reason`); also: files present at start are processed, hidden files and `.download`/`.part` ignored (`EDGE-partial-copy`) (FR-020)
+- [X] T040 [US3] Run US3 tests and confirm failures
 
 ### Implementation for User Story 3
 
-- [ ] T041 [US3] Implement `src/svc_transcription/watch.py`: watchdog observer on `AUDIO_ROOT/inbox`, stable-size check (2s default), single worker queue calling the transcribe pipeline in move mode, rejection reasons (FR-020)
-- [ ] T042 [US3] Implement `st watch [--refine <template>]` in `src/svc_transcription/cli.py`; Ctrl-C stops cleanly after the current file (FR-020)
-- [ ] T043 [US3] Run US3 tests until green; run `bash scripts/privacy_check.sh`; commit
+- [X] T041 [US3] Implement `src/svc_transcription/watch.py`: watchdog observer on `AUDIO_ROOT/inbox`, stable-size check (2s default), single worker queue calling the transcribe pipeline in move mode, rejection reasons (FR-020)
+- [X] T042 [US3] Implement `st watch [--refine <template>]` in `src/svc_transcription/cli.py`; Ctrl-C stops cleanly after the current file (FR-020)
+- [X] T043 [US3] Run US3 tests until green; run `bash scripts/privacy_check.sh`; commit
 
 ---
 

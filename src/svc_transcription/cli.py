@@ -136,3 +136,35 @@ def templates() -> None:
 
     for t in rf.list_templates():
         typer.echo(f"{t.name:<10} v{t.version}  {t.description}")
+
+
+@app.command()
+def watch(
+    refine_tpl: Optional[list[str]] = typer.Option(None, "--refine", help="전사 후 이어서 정제(여러 번 가능)"),
+) -> None:
+    """AUDIO_ROOT/inbox를 감시하며 새 녹음을 하나씩 전사한다. Ctrl-C로 끝낸다."""
+    import threading
+
+    from . import refine as rf
+    from .watch import InboxWatcher
+
+    def run(s: config.Settings) -> int:
+        templates = list(dict.fromkeys(refine_tpl or []))
+        for t in templates:
+            rf.load_template(None, t)
+        stop = threading.Event()
+        w = InboxWatcher(s, refine_templates=templates, progress=info)
+        worker = threading.Thread(target=w.run, args=(stop,), daemon=True)
+        info("감시 시작: AUDIO_ROOT/inbox (Ctrl-C로 끝냄)")
+        worker.start()
+        try:
+            while worker.is_alive():
+                worker.join(timeout=0.5)
+        except KeyboardInterrupt:
+            info("멈추는 중: 처리 중인 파일을 끝낸 뒤 종료한다(한 번 더 누르면 바로 종료)")
+            stop.set()
+            worker.join()
+        info("감시 종료")
+        return 0
+
+    run_command(run)
