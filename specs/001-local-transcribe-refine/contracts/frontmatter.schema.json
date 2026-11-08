@@ -3,8 +3,12 @@
   "$id": "st/frontmatter.schema.json",
   "title": "svc-transcription document frontmatter",
   "oneOf": [
-    { "$ref": "#/$defs/transcript" },
-    { "$ref": "#/$defs/refined" }
+    {
+      "$ref": "#/$defs/transcript"
+    },
+    {
+      "$ref": "#/$defs/refined"
+    }
   ],
   "$defs": {
     "kstDateTime": {
@@ -13,49 +17,160 @@
     },
     "noAbsPath": {
       "type": "string",
-      "not": { "pattern": "(^|[\\s\"'])(/Users/|/private/|~/)" }
+      "not": {
+        "pattern": "(^|[\\s\"'])(/Users/|/private/|~/)"
+      }
     },
     "title": {
       "allOf": [
-        { "$ref": "#/$defs/noAbsPath" },
-        { "minLength": 1, "maxLength": 80, "not": { "pattern": "[\\n\\r<>]|^\\d{4}-\\d{2}-\\d{2} \\d{4} " } }
+        {
+          "$ref": "#/$defs/noAbsPath"
+        },
+        {
+          "minLength": 1,
+          "maxLength": 80,
+          "not": {
+            "pattern": "[\\n\\r<>]|^\\d{4}-\\d{2}-\\d{2} \\d{4} "
+          }
+        }
       ]
     },
     "transcript": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema", "type", "title", "title_source", "summary", "audio_id", "recorded_at",
-                   "recorded_at_source", "duration_s", "language", "model", "created_at"],
+      "required": [
+        "schema",
+        "type",
+        "title",
+        "title_source",
+        "summary",
+        "audio_id",
+        "recorded_at",
+        "recorded_at_source",
+        "duration_s",
+        "language",
+        "model",
+        "created_at"
+      ],
       "properties": {
-        "schema": { "const": "st/transcript@1" },
-        "type": { "const": "transcript" },
-        "title": { "$ref": "#/$defs/title" },
-        "title_source": { "enum": ["model", "filename", "user"] },
-        "summary": { "allOf": [{ "$ref": "#/$defs/noAbsPath" }, { "maxLength": 300, "not": { "pattern": "[<>]" } }] },
-        "audio_id": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
-        "recorded_at": { "$ref": "#/$defs/kstDateTime" },
-        "recorded_at_source": { "enum": ["metadata", "birth", "mtime"] },
-        "duration_s": { "type": "integer", "minimum": 0 },
-        "language": { "const": "ko" },
-        "model": { "const": "stt" },
-        "created_at": { "$ref": "#/$defs/kstDateTime" }
+        "schema": {
+          "const": "st/transcript@1"
+        },
+        "type": {
+          "const": "transcript"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "title_source": {
+          "enum": [
+            "model",
+            "filename",
+            "user"
+          ]
+        },
+        "summary": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/noAbsPath"
+            },
+            {
+              "maxLength": 300,
+              "not": {
+                "pattern": "[<>]"
+              }
+            }
+          ]
+        },
+        "audio_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{12}$"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/kstDateTime"
+        },
+        "recorded_at_source": {
+          "enum": [
+            "metadata",
+            "birth",
+            "mtime"
+          ]
+        },
+        "duration_s": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "language": {
+          "const": "ko"
+        },
+        "model": {
+          "const": "stt"
+        },
+        "created_at": {
+          "$ref": "#/$defs/kstDateTime"
+        }
       }
     },
     "refined": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema", "type", "title", "source", "source_sha256", "template", "model", "windows", "created_at"],
+      "required": [
+        "schema",
+        "type",
+        "title",
+        "source",
+        "source_sha256",
+        "template",
+        "model",
+        "windows",
+        "created_at"
+      ],
       "properties": {
-        "schema": { "const": "st/refined@1" },
-        "type": { "enum": ["minutes", "summary", "actions"] },
-        "title": { "$ref": "#/$defs/title" },
-        "source": { "type": "string", "pattern": "^\\[\\[[^\\[\\]/]+\\]\\]$" },
-        "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "template": { "type": "string", "pattern": "^(minutes|summary|actions)@v[0-9]+$" },
-        "model": { "enum": ["private", "smart", "fast"] },
-        "windows": { "type": "integer", "minimum": 1 },
-        "created_at": { "$ref": "#/$defs/kstDateTime" },
-        "warnings": { "type": "array", "items": { "type": "string", "maxLength": 200 } }
+        "schema": {
+          "const": "st/refined@1"
+        },
+        "type": {
+          "enum": [
+            "minutes",
+            "summary",
+            "actions"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^\\[\\[[^\\[\\]/]+\\]\\]$"
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "template": {
+          "type": "string",
+          "pattern": "^(minutes|summary|actions)@v[0-9]+$"
+        },
+        "model": {
+          "enum": [
+            "private",
+            "smart"
+          ]
+        },
+        "windows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "created_at": {
+          "$ref": "#/$defs/kstDateTime"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
       }
     }
   }

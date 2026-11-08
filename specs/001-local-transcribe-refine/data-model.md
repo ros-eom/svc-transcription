@@ -55,7 +55,7 @@ DB는 없다. 모든 엔티티는 파일이다. 위치 규칙은 [contracts/fold
 |---|---|---|
 | schema | ✓ | `st/refined@1` |
 | type | ✓ | `minutes` / `summary` / `actions` |
-| title | ✓ | `<전사 title> <종류 한글명>` |
+| title | ✓ | `<전사 title> <종류 한글명>` (전사 제목 60자 + 종류명이라 스키마 상한은 80자) |
 | source | ✓ | `[[<전사 문서 이름(확장자 제외)>]]` |
 | source_sha256 | ✓ | 출처 전사 파일 내용 sha256(전체 64자) |
 | template | ✓ | `<name>@v<n>` |

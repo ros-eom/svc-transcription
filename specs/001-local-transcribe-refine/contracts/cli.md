@@ -20,7 +20,7 @@
 
 | 옵션 | 설명 |
 |---|---|
-| `--dest <path>` | DOCS_ROOT 기준 목적지. 기본 `회의/<prefix> <제목>` |
+| `--dest <path>` | DOCS_ROOT 기준 상위 폴더. 기본 `회의`. 회의 디렉토리 `<prefix> <제목>`은 그 아래에 도구가 만든다 |
 | `--title <text>` | 이름의 `<제목>` 부분. prefix는 자동으로 붙는다 |
 | `--refine <template>` | 전사가 끝나면 이어서 정제(여러 번 지정 가능) |
 | `--resume` | 같은 녹음의 `failed` 작업을 이어서 처리 |

@@ -56,7 +56,8 @@ uv run pytest -m gateway --junitxml=.reports/gateway.xml
 | US2-AS3 로컬 모델 꺼짐 → 종료 코드 4 | ✓ | ✓(수동) | |
 | US2-AS4 설정으로 클라우드 전환 불가 | ✓ | | |
 | US2-AS5 회의록 섹션·체크리스트·근거 시각 | ✓ | ✓ | ✓ |
-| US2-AS6 1시간 전사의 앞·중간·끝 반영 | ✓(구간 분할) | | ✓ |
+| US2-AS6 1시간 전사의 앞·중간·끝 반영 | ✓ | | ✓ |
+| SC-003 `transcribe --refine minutes` 한 번에 회의록 | ✓ | ✓ | ✓ |
 | US3-AS1 수신 폴더 → 자동 전사, 파일 이동 | ✓ | ✓ | ✓ |
 | US3-AS2 여러 파일 순차 처리 | ✓ | | |
 | US3-AS3 오디오 아닌 파일 거부 | ✓ | | |
@@ -64,7 +65,22 @@ uv run pytest -m gateway --junitxml=.reports/gateway.xml
 | US4-AS2 전사 수정 → 정제 문서 "다시 만들 필요" | ✓ | | |
 | US4-AS3 작업 상태·진행률 | ✓ | | |
 | US5-AS1~3 doctor 항목별 판정 | ✓ | ✓(PASS 경로) | |
-| EDGE 손상·무음·초장시간·503·413·timeout·복사 중 파일·경로 이탈·NFD·모르는 템플릿·출력 정화·프롬프트 주입·디스크 부족·제목 정화 | ✓ | | |
+| EDGE-paths | ✓ | | |
+| EDGE-nfd | ✓ | | |
+| EDGE-corrupt | ✓ | | |
+| EDGE-silence | ✓ | | |
+| EDGE-long | ✓ | | |
+| EDGE-503 | ✓ | | |
+| EDGE-413 | ✓ | | |
+| EDGE-timeout | ✓ | | |
+| EDGE-partial-copy | ✓ | | |
+| EDGE-dest-escape | ✓ | | |
+| EDGE-disk | ✓ | | |
+| EDGE-unknown-template | ✓ | | |
+| EDGE-output-sanitize | ✓ | | |
+| EDGE-prompt-injection | ✓ | | |
+| EDGE-title-sanitize | ✓ | | |
+| EDGE-title-fallback | ✓ | | |
 
 ## 성공 기준 측정 방법
 
