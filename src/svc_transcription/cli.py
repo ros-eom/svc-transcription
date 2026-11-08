@@ -192,3 +192,21 @@ def status(json_out: bool = typer.Option(False, "--json", help="결과를 stdout
         return 0
 
     run_command(run)
+
+
+@app.command()
+def doctor(json_out: bool = typer.Option(False, "--json", help="결과를 stdout JSON으로")) -> None:
+    """게이트웨이, 키, ffmpeg, 경로, 백업, 디스크를 점검한다."""
+    from . import doctor as dr
+
+    def run(s: config.Settings) -> int:
+        checks = dr.run_checks(s)
+        if json_out:
+            emit_json({"checks": dr.as_dicts(checks)})
+        else:
+            for c in checks:
+                line = f"{c.level:<4}  {c.name:<8} {c.detail}"
+                typer.echo(line + (f"  → {c.action}" if c.action and c.level != "PASS" else ""))
+        return 3 if any(c.level == "FAIL" for c in checks) else 0
+
+    run_command(run, check_paths=False)

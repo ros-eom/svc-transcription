@@ -161,14 +161,14 @@ marker를 붙인다. 실제 게이트웨이를 쓰는 테스트에는 `@pytest.m
 
 ### Tests for User Story 5
 
-- [ ] T049 [P] [US5] Write `tests/scenario/test_us5_doctor.py`: US5-AS1 (all good → all PASS, exit 0), US5-AS2 (AUDIO_ROOT in sync path → `paths` FAIL, exit 3; `st transcribe` refuses with exit 3 — FR-023), US5-AS3 (patched `tmutil destinationinfo` → "No destinations configured" → `backup` WARN, exit 0); also gateway health non-200 → FAIL, ffmpeg missing from PATH → FAIL, key file mode 644 → FAIL, free disk < 5GB → WARN. Each FAIL/WARN line includes a one-line action (FR-022, FR-023)
-- [ ] T050 [US5] Run US5 tests and confirm failures
+- [X] T049 [P] [US5] Write `tests/scenario/test_us5_doctor.py`: US5-AS1 (all good → all PASS, exit 0), US5-AS2 (AUDIO_ROOT in sync path → `paths` FAIL, exit 3; `st transcribe` refuses with exit 3 — FR-023), US5-AS3 (patched `tmutil destinationinfo` → "No destinations configured" → `backup` WARN, exit 0); also gateway health non-200 → FAIL, ffmpeg missing from PATH → FAIL, key file mode 644 → FAIL, free disk < 5GB → WARN. Each FAIL/WARN line includes a one-line action (FR-022, FR-023)
+- [X] T050 [US5] Run US5 tests and confirm failures
 
 ### Implementation for User Story 5
 
-- [ ] T051 [US5] Implement `src/svc_transcription/doctor.py`: checks gateway, key, ffmpeg (show versions), paths, backup (`tmutil destinationinfo`, `tmutil isexcluded`), disk (FR-022)
-- [ ] T052 [US5] Implement `st doctor [--json]` and the shared path gate for every other command in `src/svc_transcription/cli.py` (FR-022, FR-023)
-- [ ] T053 [US5] Run US5 tests until green; run `bash scripts/privacy_check.sh`; commit
+- [X] T051 [US5] Implement `src/svc_transcription/doctor.py`: checks gateway, key, ffmpeg (show versions), paths, backup (`tmutil destinationinfo`, `tmutil isexcluded`), disk (FR-022)
+- [X] T052 [US5] Implement `st doctor [--json]` and the shared path gate for every other command in `src/svc_transcription/cli.py` (FR-022, FR-023)
+- [X] T053 [US5] Run US5 tests until green; run `bash scripts/privacy_check.sh`; commit
 
 ---
 
