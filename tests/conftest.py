@@ -1,0 +1,247 @@
+"""공통 테스트 기반.
+
+- 데이터 루트(DOCS_ROOT, AUDIO_ROOT)는 pytest 임시 디렉토리(저장소 밖)를 쓴다.
+- 게이트웨이는 respx로 흉내 낸다(FakeGateway). 네트워크 없이 돈다.
+- 테스트 음성은 wave 모듈로 만든 사인파·무음이다. 실제 회의 녹음은 쓰지 않는다.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import re
+import struct
+import wave
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import httpx
+import pytest
+import respx
+
+BASE_URL = "http://127.0.0.1:4000"
+SAMPLE_RATE = 16000
+
+
+# ---------------------------------------------------------------- 시나리오 marker
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        for mark in item.iter_markers(name="scenario"):
+            if not mark.args:
+                raise pytest.UsageError(f"{item.nodeid}: scenario marker에 ID가 없다")
+
+
+# ---------------------------------------------------------------- 테스트 음성
+
+
+def make_wav(path: Path, seconds: float, silences: list[tuple[float, float]] | None = None,
+             rate: int = SAMPLE_RATE) -> Path:
+    """사인파(말 대신)와 무음 구간으로 된 16-bit 모노 WAV를 만든다."""
+    silences = silences or []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = int(seconds * rate)
+    frames = bytearray()
+    for i in range(n):
+        t = i / rate
+        silent = any(s <= t < e for s, e in silences)
+        v = 0 if silent else int(9000 * math.sin(2 * math.pi * 440 * t))
+        frames += struct.pack("<h", v)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return path
+
+
+def wav_duration_from_bytes(data: bytes) -> float:
+    start = data.find(b"RIFF")
+    if start < 0:
+        return 0.0
+    with wave.open(io.BytesIO(data[start:]), "rb") as w:
+        return w.getnframes() / w.getframerate()
+
+
+# ---------------------------------------------------------------- 가짜 게이트웨이
+
+
+@dataclass
+class Call:
+    kind: str  # "stt" | "chat" | "health"
+    model: str | None = None
+    stage: str | None = None
+    body: dict = field(default_factory=dict)
+    audio_s: float | None = None
+
+
+def _default_stt(duration: float) -> dict:
+    """10초마다 segment 하나. 텍스트는 구간 안 상대 시각을 담는다."""
+    segs = []
+    t = 0.0
+    i = 0
+    while t < duration - 0.01:
+        end = min(duration, t + 10.0)
+        segs.append({"id": i, "start": round(t, 2), "end": round(end, 2), "text": f" 말{int(t):04d}"})
+        t = end
+        i += 1
+    return {"task": "transcribe", "language": "ko", "duration": duration,
+            "text": "".join(s["text"] for s in segs), "segments": segs}
+
+
+VALID_MINUTES = """## 개요
+- 테스트 회의의 개요 한 줄
+- 둘째 줄
+
+## 주요 논의
+- 일정 논의 [00:00:10]
+
+## 결정 사항
+- 다음 주 배포 [00:00:20]
+
+## 액션아이템
+- [ ] 배포 준비 · 담당: ? · 기한: ? [00:00:30]
+
+## 미결·후속 논의
+- 없음
+
+## 참석자
+-
+"""
+
+
+def _default_chat(stage: str | None, body: dict) -> str:
+    if stage == "title":
+        return json.dumps({"title": "테스트 회의 제목"}, ensure_ascii=False)
+    if stage == "summary-map":
+        return "구간 요약 문장."
+    if stage == "summary-reduce":
+        return "회의 전체 요약 문장입니다."
+    if stage == "map":
+        return "- 요점 [00:00:10]"
+    if stage == "reduce":
+        return VALID_MINUTES
+    return "응답"
+
+
+class FakeGateway:
+    """respx 위에 올린 svc-ai-gateway 흉내."""
+
+    def __init__(self, router: respx.MockRouter):
+        self.router = router
+        self.calls: list[Call] = []
+        # 테스트가 바꿀 수 있는 동작
+        self.stt_handler: Callable[[int, float], httpx.Response | dict | Exception] | None = None
+        self.chat_handler: Callable[[str | None, dict], httpx.Response | str | Exception] | None = None
+        self.health_status = 200
+        self._stt_count = 0
+        router.get("/health/liveliness").mock(side_effect=self._health)
+        router.post("/v1/audio/transcriptions").mock(side_effect=self._stt)
+        router.post("/v1/chat/completions").mock(side_effect=self._chat)
+
+    # -- 조회 도우미
+    @property
+    def stt_calls(self) -> list[Call]:
+        return [c for c in self.calls if c.kind == "stt"]
+
+    @property
+    def chat_calls(self) -> list[Call]:
+        return [c for c in self.calls if c.kind == "chat"]
+
+    # -- 핸들러
+    def _health(self, request):
+        self.calls.append(Call("health"))
+        return httpx.Response(self.health_status, json={"status": "ok"})
+
+    def _stt(self, request: httpx.Request):
+        data = request.content
+        model = _form_field(data, "model")
+        duration = wav_duration_from_bytes(data)
+        self.calls.append(Call("stt", model=model, audio_s=duration,
+                               body={"language": _form_field(data, "language"),
+                                     "response_format": _form_field(data, "response_format"),
+                                     "authorization": request.headers.get("authorization")}))
+        idx = self._stt_count
+        self._stt_count += 1
+        result = self.stt_handler(idx, duration) if self.stt_handler else _default_stt(duration)
+        if isinstance(result, Exception):
+            raise result
+        if isinstance(result, httpx.Response):
+            return result
+        return httpx.Response(200, json=result)
+
+    def _chat(self, request: httpx.Request):
+        body = json.loads(request.content)
+        system = " ".join(m.get("content", "") for m in body.get("messages", []) if m.get("role") == "system")
+        m = re.search(r"단계:\s*([a-z-]+)", system)
+        stage = m.group(1) if m else None
+        self.calls.append(Call("chat", model=body.get("model"), stage=stage, body=body))
+        result = self.chat_handler(stage, body) if self.chat_handler else _default_chat(stage, body)
+        if isinstance(result, Exception):
+            raise result
+        if isinstance(result, httpx.Response):
+            return result
+        return httpx.Response(200, json={
+            "id": "x", "object": "chat.completion", "created": 0, "model": body.get("model"),
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": result}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+        })
+
+
+def _form_field(data: bytes, name: str) -> str | None:
+    m = re.search(rb'name="' + name.encode() + rb'"\r\n\r\n([^\r]*)\r\n', data)
+    return m.group(1).decode() if m else None
+
+
+def stt_error(status: int, retry_after: str | None = None) -> httpx.Response:
+    headers = {"retry-after": retry_after} if retry_after else {}
+    return httpx.Response(status, json={"error": {"message": "x"}}, headers=headers)
+
+
+# ---------------------------------------------------------------- fixtures
+
+
+@pytest.fixture
+def roots(tmp_path: Path) -> dict[str, Path]:
+    docs = tmp_path / "data" / "docs"
+    audio = tmp_path / "data" / "audio"
+    docs.mkdir(parents=True)
+    (audio / "inbox").mkdir(parents=True)
+    key = tmp_path / "secrets" / "client.key"
+    key.parent.mkdir()
+    key.write_text("test-key-not-real\n")
+    key.chmod(0o600)
+    return {"docs": docs, "audio": audio, "key": key, "tmp": tmp_path}
+
+
+@pytest.fixture
+def env(roots, monkeypatch):
+    """테스트용 설정. .env는 읽지 않고, 구간 길이는 짧게 줄인다."""
+    monkeypatch.setenv("ST_NO_DOTENV", "1")
+    monkeypatch.setenv("GATEWAY_BASE_URL", BASE_URL)
+    monkeypatch.setenv("GATEWAY_KEY_FILE", str(roots["key"]))
+    monkeypatch.setenv("DOCS_ROOT", str(roots["docs"]))
+    monkeypatch.setenv("AUDIO_ROOT", str(roots["audio"]))
+    monkeypatch.setenv("ST_CHUNK_SECONDS", "30")
+    monkeypatch.setenv("ST_CHUNK_WINDOW", "4")
+    monkeypatch.setenv("ST_REFINE_WINDOW_SECONDS", "60")
+    monkeypatch.setenv("ST_RETRY_SLEEP_SCALE", "0")
+    monkeypatch.setenv("ST_MIN_FREE_GB", "0")
+    return roots
+
+
+@pytest.fixture
+def settings(env):
+    from svc_transcription.config import load_settings
+
+    return load_settings()
+
+
+@pytest.fixture
+def gw():
+    with respx.mock(base_url=BASE_URL, assert_all_called=False) as router:
+        yield FakeGateway(router)

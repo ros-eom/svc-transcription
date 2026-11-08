@@ -14,3 +14,7 @@ __pycache__/
 *.wav
 !tests/fixtures/**/*.wav
 .DS_Store
+
+# 테스트 보고서
+.reports/
+.privacy-denylist

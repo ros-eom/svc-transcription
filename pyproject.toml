@@ -1,0 +1,36 @@
+[project]
+name = "svc-transcription"
+version = "0.1.0"
+description = "로컬 회의 녹음 전사·정제 CLI"
+requires-python = ">=3.12"
+dependencies = [
+    "openai>=1.40",
+    "typer>=0.12",
+    "watchdog>=4.0",
+    "pyyaml>=6.0",
+    "jsonschema>=4.22",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+st = "svc_transcription.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8.0", "respx>=0.21"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/svc_transcription"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "scenario(id): spec 수락 시나리오·경계 상황 ID (예: US1-AS2, EDGE-503)",
+    "gateway: 실제 svc-ai-gateway가 필요한 통합 테스트",
+    "gateway_manual: 사용자가 환경을 바꿔야 하는 통합 테스트(예: Ollama 중지)",
+]
+addopts = "-m 'not gateway and not gateway_manual'"
