@@ -64,7 +64,8 @@ uv run pytest -m gateway --junitxml=.reports/gateway.xml
 | US4-AS1 중단 후 이어서 처리 | ✓ | ✓ | |
 | US4-AS2 전사 수정 → 정제 문서 "다시 만들 필요" | ✓ | | |
 | US4-AS3 작업 상태·진행률 | ✓ | | |
-| US5-AS1~3 doctor 항목별 판정 | ✓ | ✓(PASS 경로) | |
+| US5-AS1 doctor 모두 PASS | ✓ | ✓ | |
+| US5-AS2~3 doctor 경로 FAIL·백업 WARN | ✓ | | |
 | EDGE-paths | ✓ | | |
 | EDGE-nfd | ✓ | | |
 | EDGE-corrupt | ✓ | | |
