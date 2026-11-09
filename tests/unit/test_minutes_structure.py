@@ -19,8 +19,10 @@ def test_minutes_template_v3_is_topic_layout():
     assert MINUTES.followup_columns == ["구분", "내용", "담당", "기한"]
     assert MINUTES.followup_groups == ["다른 부서 결정", "상대가 넘겨줄 것", "우리가 할 것", "다시 확인할 것"]
     for mark in ("✅", "⏳", "❓"):
-        assert mark in MINUTES.map_prompt and mark in MINUTES.reduce_prompt
-    assert refine.REDUCE_MAX_TOKENS >= 4000
+        assert mark in MINUTES.map_prompt
+    # 모델은 주제 묶기만 짧게 답한다(게이트웨이 timeout 120초). 표는 프로그램이 조립한다.
+    assert '"ids"' in MINUTES.reduce_prompt
+    assert refine.MERGE_MAX_TOKENS <= 800
 
 
 @pytest.mark.scenario("US2-AS5")
@@ -89,15 +91,62 @@ def test_warnings_contain_no_content():
     assert all("비밀" not in x for x in check(text))
 
 
+NOTE_A = """주제: 일정 [00:00:10]
+- 배포 일정: ✅ 다음 주 화요일에 배포한다
+- 배경: 지난 배포 | 2건 지연
+후속:
+- 우리가 할 것 / 배포 준비 / ? / 다음 주 월요일
+"""
+NOTE_B = """**주제:** 배포 일정 다시 보기 [00:21:00]
+- 배포 일정: ✅ 다음 주 화요일에 배포한다
+- 롤백 기준: ⏳ 운영팀이 정한다
+주제: 예산
+- 추가 예산을 어떻게 할지 이야기함
+후속:
+- 확인 필요 / ❓ 예산 금액 / ? / ?
+- 없음
+"""
+
+
+def test_parse_map_notes():
+    topics, follows = refine.parse_map_notes(NOTE_B, window_start=1260.0)
+    assert [(t.name, t.time) for t in topics] == [("배포 일정 다시 보기", "00:21:00"), ("예산", "00:21:00")]
+    assert topics[0].rows == [("배포 일정", "✅ 다음 주 화요일에 배포한다"), ("롤백 기준", "⏳ 운영팀이 정한다")]
+    assert topics[1].rows == [("내용", "추가 예산을 어떻게 할지 이야기함")]
+    assert follows == [("다시 확인할 것", "❓ 예산 금액", "?", "?")]
+
+
+def test_assemble_merges_topics_keeps_all_rows_and_passes_check():
+    ta, fa = refine.parse_map_notes(NOTE_A, 0.0)
+    tb, fb = refine.parse_map_notes(NOTE_B, 1260.0)
+    topics = ta + tb
+    body = refine.assemble_minutes(topics, fa + fb, [[0, 1], [2]], ["배포 일정", "예산"], MINUTES)
+    assert check(body) == []
+    assert body.index("## 1. 배포 일정 [00:00:10]") < body.index("## 2. 예산 [00:21:00]")
+    assert body.count("| 배포 일정 | ✅ 다음 주 화요일에 배포한다 |") == 1  # 같은 행은 한 번
+    assert "| 롤백 기준 | ⏳ 운영팀이 정한다 |" in body
+    assert "| 배경 | 지난 배포 · 2건 지연 |" in body  # 칸 안의 | 는 · 로
+    follow = body[body.index("## 후속 할 일"):]
+    assert follow.index("우리가 할 것") < follow.index("다시 확인할 것")  # 구분 순서
+
+
+def test_merge_groups_repairs_model_answer():
+    topics = [refine.Topic("a", "00:00:01", []), refine.Topic("b", "00:00:02", []), refine.Topic("a", "00:20:00", [])]
+    groups, names = refine.merge_groups('{"topics": [{"name": "A", "ids": [1, 1, 9]}]}', topics)
+    assert sorted(i for g in groups for i in g) == [0, 1, 2]  # 빠진 번호는 따로, 중복·없는 번호는 버린다
+    assert groups[0] == [0] and names[0] == "A"
+    g2, n2 = refine.merge_groups("JSON 아님", topics)
+    assert sorted(map(sorted, g2)) == [[0, 2], [1]]  # 실패하면 같은 이름끼리 묶는다
+
+
 @pytest.mark.scenario("US2-AS5")
-def test_retry_once_then_save_with_warnings(settings, gw):
+def test_unparseable_map_notes_saved_with_warnings(settings, gw):
     from svc_transcription.gateway import GatewayClient
     from svc_transcription.documents import read_doc
     from tests.conftest import make_transcript
 
-    gw.chat_handler = lambda stage, body: "## 개요\n- 형식이 틀린 결과" if stage == "reduce" else None
+    gw.chat_handler = lambda stage, body: "형식이 틀린 결과" if stage == "map" else None
     doc = make_transcript(settings.docs_root)
     res = refine.refine(settings, doc, "minutes", client=GatewayClient(settings))
-    assert [c.stage for c in gw.chat_calls].count("reduce") == 2
     fm, _ = read_doc(res.doc_path)
     assert fm["warnings"]

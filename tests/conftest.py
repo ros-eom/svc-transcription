@@ -156,10 +156,29 @@ VALID_MINUTES = """## 1. 일정 [00:00:10]
 | 다시 확인할 것 | ❓ 예산 금액 | ? | ? |
 """
 
+# minutes@v3 map 단계(구간 정리) 응답 예시: 주제 2개, 후속 할 일 2개
+MAP_NOTE = """주제: 일정 [00:00:10]
+- 배포 일정: ✅ 다음 주 화요일에 배포한다
+- 배경: 지난 배포에서 2건이 늦었다
+주제: 예산 [00:00:20]
+- 추가 예산: ⏳ 재무팀이 정한다
+- 금액: ❓ 300만 원인지 다시 확인한다
+후속:
+- 다른 부서 결정 / ⏳ 추가 예산 승인 / 재무팀 / ?
+- 우리가 할 것 / 배포 준비 / ? / 다음 주 월요일
+"""
+
 # 체크리스트 형식(actions 템플릿 등)의 기본 reduce 응답
 VALID_CHECKLIST = """## 액션아이템
 - [ ] 배포 준비 · 담당: ? · 기한: ? [00:00:30]
 """
+
+
+def _topic_ids(body: dict, name: str) -> list[int]:
+    import re as _re
+
+    user = body["messages"][-1]["content"]
+    return [int(m.group(1)) for m in _re.finditer(r"^(\d+)\. (.+?) \[", user, _re.M) if m.group(2) == name]
 
 
 def _default_chat(stage: str | None, body: dict) -> str:
@@ -169,11 +188,15 @@ def _default_chat(stage: str | None, body: dict) -> str:
         return "구간 요약 문장."
     if stage == "summary-reduce":
         return "회의 전체 요약 문장입니다."
+    system = body["messages"][0]["content"]
     if stage == "map":
-        return "- 요점 [00:00:10]"
+        return MAP_NOTE if "주제:" in system else "- 요점 [00:00:10]"
     if stage == "reduce":
-        system = body["messages"][0]["content"]
-        return VALID_MINUTES if "후속 할 일" in system else VALID_CHECKLIST
+        if '"ids"' in system:  # minutes@v3 주제 묶기: 같은 이름끼리 묶는다
+            return json.dumps({"topics": [{"name": "일정", "ids": [i for i in _topic_ids(body, "일정")]},
+                                          {"name": "예산", "ids": [i for i in _topic_ids(body, "예산")]}]},
+                              ensure_ascii=False)
+        return VALID_CHECKLIST
     return "응답"
 
 

@@ -29,7 +29,8 @@ from .transcript import Paragraph, estimate_tokens, hms, parse_body, windows
 
 TOKEN_BUDGET = 14_000  # num_ctx 16384의 여유분 (contracts/gateway-usage.md)
 MAP_MAX_TOKENS = 1500
-REDUCE_MAX_TOKENS = 4500  # 주제별 표 회의록(약 3,000~6,000자, 글자당 0.6토큰 + 표 기호)
+REDUCE_MAX_TOKENS = 2000
+MERGE_MAX_TOKENS = 600  # minutes@v3 주제 묶기(JSON). 표는 프로그램이 조립한다(게이트웨이 timeout 120초)
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _TIME_RE = re.compile(r"\[\d{2}:\d{2}:\d{2}\]")
 _CHECK_RE = re.compile(r"^- \[ \] \S.* · 담당: \S.* · 기한: \S.*$")
@@ -329,6 +330,149 @@ def validate_topics(text: str, tpl: Template) -> list[str]:
     return warnings
 
 
+@dataclass
+class Topic:
+    name: str
+    time: str
+    rows: list[tuple[str, str]]
+
+
+_MD_MARKS = re.compile(r"[*_#`]")
+_TOPIC_LINE = re.compile(r"^주제\s*[:：]\s*(.+?)\s*(?:\[(\d{1,2}):(\d{2}):(\d{2})\])?\s*$")
+_GROUP_KEYWORDS = (("부서", 0), ("넘겨", 1), ("상대", 1), ("우리", 2), ("확인", 3))
+
+
+def _cell(text: str) -> str:
+    """표 한 칸: `|`는 ` · `로, 줄바꿈과 겹친 공백은 한 칸으로."""
+    return re.sub(r"\s+", " ", text.replace("|", "·")).strip()
+
+
+def _group(label: str, groups: list[str]) -> str:
+    label = label.strip()
+    if label in groups:
+        return label
+    for word, idx in _GROUP_KEYWORDS:
+        if word in label and idx < len(groups):
+            return groups[idx]
+    return groups[-1] if groups else label
+
+
+def parse_map_notes(text: str, window_start: float,
+                    groups: tuple[str, ...] = ("다른 부서 결정", "상대가 넘겨줄 것", "우리가 할 것", "다시 확인할 것"),
+                    ) -> tuple[list[Topic], list[tuple[str, str, str, str]]]:
+    """구간 정리(map 출력)를 주제·행과 후속 할 일로 읽는다. 형식이 조금 흔들려도 읽는다."""
+    topics: list[Topic] = []
+    follows: list[tuple[str, str, str, str]] = []
+    mode = None
+    for raw in text.splitlines():
+        plain = _MD_MARKS.sub("", raw).strip()
+        if not plain:
+            continue
+        m = _TOPIC_LINE.match(plain)
+        if m:
+            t = f"{int(m.group(2)):02d}:{m.group(3)}:{m.group(4)}" if m.group(2) else hms(window_start)
+            topics.append(Topic(_cell(m.group(1)), t, []))
+            mode = "topic"
+            continue
+        if re.match(r"^후속(\s*할\s*일)?\s*[:：]?\s*$", plain):
+            mode = "follow"
+            continue
+        if not plain.startswith("-"):
+            continue
+        item = plain[1:].strip()
+        if not item or item in ("없음", "없음."):
+            continue
+        if mode == "follow":
+            parts = [x.strip() for x in item.split(" / ")]
+            if len(parts) < 2:
+                parts = [x.strip() for x in item.split("/")]
+            content = parts[1] if len(parts) > 1 else parts[0]
+            owner = parts[2] if len(parts) > 2 and parts[2] else "?"
+            due = parts[3] if len(parts) > 3 and parts[3] else "?"
+            row = (_group(parts[0], list(groups)), _cell(content), _cell(owner), _cell(due))
+            if row not in follows:
+                follows.append(row)
+        elif mode == "topic":
+            label, sep, content = item.partition(":")
+            if not sep or not content.strip() or len(label.strip()) > 15:
+                label, content = "내용", item
+            row = (_cell(label), _cell(content))
+            if row not in topics[-1].rows:
+                topics[-1].rows.append(row)
+    return topics, follows
+
+
+def merge_groups(answer: str, topics: list[Topic]) -> tuple[list[list[int]], list[str]]:
+    """모델의 주제 묶기 답(JSON)을 검사해 (묶음별 0부터 센 번호, 이름)으로. 실패하면 같은 이름끼리 묶는다."""
+    items = None
+    m = re.search(r"\{.*\}", answer or "", re.S)
+    try:
+        data = json.loads(m.group(0)) if m else None
+        if isinstance(data, dict) and isinstance(data.get("topics"), list):
+            items = data["topics"]
+    except (ValueError, TypeError):
+        items = None
+    groups: list[list[int]] = []
+    names: list[str] = []
+    if items is None:
+        by_name: dict[str, list[int]] = {}
+        for i, t in enumerate(topics):
+            by_name.setdefault(t.name.replace(" ", ""), []).append(i)
+        for ids in by_name.values():
+            groups.append(ids)
+            names.append(topics[ids[0]].name)
+        return groups, names
+    used: set[int] = set()
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        ids: list[int] = []
+        for n in it.get("ids") or []:
+            if isinstance(n, int) and 1 <= n <= len(topics) and (n - 1) not in used and (n - 1) not in ids:
+                ids.append(n - 1)
+        if not ids:
+            continue
+        used.update(ids)
+        groups.append(ids)
+        name = _cell(str(it.get("name") or "")).replace("[", "(").replace("]", ")")[:40]
+        names.append(name or topics[ids[0]].name)
+    for i, t in enumerate(topics):
+        if i not in used:
+            groups.append([i])
+            names.append(t.name)
+    return groups, names
+
+
+def assemble_minutes(topics: list[Topic], follows: list[tuple[str, str, str, str]], groups: list[list[int]],
+                     names: list[str], tpl: Template) -> str:
+    """묶음대로 주제 표와 후속 할 일 표를 만든다. 행은 빠짐없이 옮기고 같은 행만 하나로 합친다."""
+    entries = []
+    for ids, name in zip(groups, names):
+        ordered = sorted(ids, key=lambda i: topics[i].time)
+        rows: list[tuple[str, str]] = []
+        for i in ordered:
+            for r in topics[i].rows:
+                if r not in rows:
+                    rows.append(r)
+        entries.append((topics[ordered[0]].time, name, rows))
+    entries.sort(key=lambda e: e[0])
+    out: list[str] = []
+    cols = tpl.topic_columns
+    for n, (time_s, name, rows) in enumerate(entries, 1):
+        out += [f"## {n}. {name} [{time_s}]", "", _row(cols), "|" + "|".join(["---"] * len(cols)) + "|"]
+        out += [_row(list(r)) for r in rows] or [_row(["내용", "(정리된 항목 없음)"])]
+        out.append("")
+    out += [f"## {tpl.followup_section}", ""]
+    order = {g: i for i, g in enumerate(tpl.followup_groups)}
+    ordered_f = sorted(follows, key=lambda r: order.get(r[0], len(order)))
+    if ordered_f:
+        fc = tpl.followup_columns
+        out += [_row(fc), "|" + "|".join(["---"] * len(fc)) + "|"] + [_row(list(r)) for r in ordered_f]
+    else:
+        out.append("- 없음")
+    return "\n".join(out) + "\n"
+
+
 def meeting_header(tfm: dict, result: str) -> str:
     """회의 정보 표(일시는 녹음 메타데이터로, 주제는 결과의 주제 제목으로)와 음성 인식 안내. 모델이 쓰지 않는다."""
     start = datetime.fromisoformat(str(tfm["recorded_at"]))
@@ -411,6 +555,43 @@ def _load_transcript(settings: Settings, path: Path) -> tuple[Path, dict, list[P
     return path, fm, parse_body(body)
 
 
+def _reduce_sections(client: GatewayClient, alias: str, reduce_system: str, notes: list[tuple[float, str]],
+                     tpl: Template) -> tuple[str, list[str]]:
+    """구간 결과를 모아 모델이 최종 문서를 쓴다. 형식이 틀리면 한 번 더 요청한다."""
+    joined = "\n\n".join(f"### 구간 {i + 1} ({hms(s)}~)\n{o}" for i, (s, o) in enumerate(notes))
+    messages = [{"role": "system", "content": reduce_system},
+                {"role": "user", "content": f"<notes>\n{joined}\n</notes>"}]
+    result = _clean(client.chat(messages, alias=alias, max_tokens=REDUCE_MAX_TOKENS))
+    warnings = validate_structure(result, tpl)
+    if warnings:
+        retry = messages + [{"role": "assistant", "content": result},
+                            {"role": "user", "content": "다음 형식 문제를 고쳐 전체를 다시 작성하라: "
+                                                        + "; ".join(warnings)}]
+        result = _clean(client.chat(retry, alias=alias, max_tokens=REDUCE_MAX_TOKENS))
+        warnings = validate_structure(result, tpl)
+    return result, warnings
+
+
+def _reduce_topics(client: GatewayClient, alias: str, reduce_system: str, notes: list[tuple[float, str]],
+                   tpl: Template) -> tuple[str, dict]:
+    """주제별 표 회의록: 모델은 같은 주제 묶기만 짧게 답하고, 표는 프로그램이 조립한다."""
+    topics: list[Topic] = []
+    follows: list[tuple[str, str, str, str]] = []
+    for start, out in notes:
+        t, f = parse_map_notes(out, start, tuple(tpl.followup_groups))
+        topics += t
+        follows += [r for r in f if r not in follows]
+    if len(topics) >= 2:
+        listing = "\n".join(f"{i + 1}. {t.name} [{t.time}]" for i, t in enumerate(topics))
+        answer = client.chat([{"role": "system", "content": reduce_system},
+                              {"role": "user", "content": f"<notes>\n{listing}\n</notes>"}],
+                             alias=alias, json_mode=True, max_tokens=MERGE_MAX_TOKENS)
+        groups, names = merge_groups(answer, topics)
+    else:
+        groups, names = [[i] for i in range(len(topics))], [t.name for t in topics]
+    return assemble_minutes(topics, follows, groups, names, tpl), {"map_topics": len(topics)}
+
+
 def refine(settings: Settings, transcript: Path, template: str, *, allow_cloud: bool = False,
            force: bool = False, resume: bool = False, client: GatewayClient | None = None,
            progress: Callable[[str], None] = lambda m: None) -> RefineResult:
@@ -462,18 +643,11 @@ def refine(settings: Settings, transcript: Path, template: str, *, allow_cloud: 
 
         current = "reduce"
         progress("최종 정리 중")
-        joined = "\n\n".join(f"### 구간 {i + 1} ({hms(s)}~)\n{o}" for i, (s, o) in enumerate(notes))
-        messages = [{"role": "system", "content": reduce_system},
-                    {"role": "user", "content": f"<notes>\n{joined}\n</notes>"}]
-        result = _clean(client.chat(messages, alias=alias, max_tokens=REDUCE_MAX_TOKENS))
-        warnings = validate_structure(result, tpl)
-        if warnings:
-            progress("형식 문제로 한 번 더 요청")
-            retry = messages + [{"role": "assistant", "content": result},
-                                {"role": "user", "content": "다음 형식 문제를 고쳐 전체를 다시 작성하라: "
-                                                            + "; ".join(warnings)}]
-            result = _clean(client.chat(retry, alias=alias, max_tokens=REDUCE_MAX_TOKENS))
+        if tpl.layout == "topics":
+            result, merge_info = _reduce_topics(client, alias, reduce_system, notes, tpl)
             warnings = validate_structure(result, tpl)
+        else:
+            result, warnings = _reduce_sections(client, alias, reduce_system, notes, tpl)
 
         current = "write"
         kind_ko = KIND_KO[tpl.name] if tpl.name in KIND_KO else tpl.name
@@ -498,6 +672,8 @@ def refine(settings: Settings, transcript: Path, template: str, *, allow_cloud: 
         metrics = {"windows": len(wins), "elapsed_s": round(time.monotonic() - t0, 2),
                    "warnings": len(warnings), "chars": len(result), "alias": alias,
                    "map_chars": [len(o) for _, o in notes], "section_items": section_item_counts(result, tpl)}
+        if tpl.layout == "topics":
+            metrics.update(merge_info)
         store.finish(job, **metrics)
         if warnings:
             log.info("형식 경고와 함께 저장", extra={"job_id": job.job_id, "status": "warnings"})

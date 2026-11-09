@@ -22,7 +22,7 @@
 
 - `model=private`, `extra_body={"cache": {"no-store": true}}`, `temperature=0.2`
 - 제목·요약: `response_format={"type":"json_object"}`, 입력은 전사 앞부분 최대 약 10,000자
-- 정제 map: 구간당 전사 약 20분(약 5,000토큰), `max_tokens=1200`. reduce: 구간 결과 모음, `max_tokens=2000`
+- 정제 map: 구간당 전사 약 20분(약 5,000토큰), `max_tokens=1500`. reduce: 구간 결과 모음, `max_tokens=2000`. minutes@v3는 reduce에서 주제 묶기 JSON만 받는다(`max_tokens=600`, json_object). 표는 프로그램이 조립한다. 게이트웨이 timeout 120초(초과 시 2회 재시도)라 한 호출의 출력은 약 2,000토큰 이하로 둔다
 - 입력 예산: system + 입력 + max_tokens ≤ 14,000토큰(num_ctx 16384의 여유분). 한국어는 글자당 약 0.6토큰으로 추정한다.
 - `private` 실패(연결, 5xx, 모델 없음) → 다른 별칭으로 바꾸지 않고 종료 코드 4.
 
