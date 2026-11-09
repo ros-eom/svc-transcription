@@ -63,7 +63,7 @@ def test_short_transcribe_and_minutes_in_one_command(real_env, short_audio):
     assert times and times == sorted(times) and times[-1] <= fm["duration_s"]
     mfm, mbody = read_doc(mdoc)
     validate_frontmatter(mfm)
-    assert mfm["model"] == "private" and mfm["template"] == "minutes@v1"
+    assert mfm["model"] == "private" and mfm["template"] == "minutes@v2"
     tpl = rf.load_template(None, "minutes")
     assert rf.validate_structure(mbody, tpl) == mfm.get("warnings", [])
     assert data["refined"][0]["warnings"] == len(mfm.get("warnings", []))

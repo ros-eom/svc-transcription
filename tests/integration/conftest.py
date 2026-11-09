@@ -20,10 +20,12 @@ import httpx
 import pytest
 from dotenv import dotenv_values
 
+from tests.conftest import add_end_creation_time
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "tests" / "fixtures" / "scripts"
 VOICE = "Yuna"
-CREATION_TIME = "2026-11-08T01:30:00Z"  # KST 10:30
+CREATION_TIME = "2026-11-08T01:30:00Z"  # 녹음 시작 KST 10:30. creation_time에는 끝난 시각을 넣는다
 CACHE = Path(tempfile.gettempdir()) / "st-test-audio"
 ST = Path(sys.executable).parent / "st"
 
@@ -74,7 +76,7 @@ def script_text(name: str, repeat: int = 1) -> str:
 def synth(name: str, repeat: int = 1) -> Path:
     """합성 회의 음성(m4a)을 만들거나 캐시에서 돌려준다."""
     text = script_text(name, repeat)
-    key = hashlib.sha256(f"{VOICE}|{CREATION_TIME}|{text}".encode()).hexdigest()[:12]
+    key = hashlib.sha256(f"{VOICE}|end-ceil:{CREATION_TIME}|{text}".encode()).hexdigest()[:12]
     out = CACHE / f"{name}x{repeat}-{key}.m4a"
     if out.exists():
         return out
@@ -83,8 +85,9 @@ def synth(name: str, repeat: int = 1) -> Path:
     txt = out.with_suffix(".txt")
     txt.write_text(text, encoding="utf-8")
     subprocess.run(["say", "-v", VOICE, "-o", str(aiff), "-f", str(txt)], check=True)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(aiff), "-c:a", "aac", "-b:a", "64k",
-                    "-metadata", f"creation_time={CREATION_TIME}", str(out)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(aiff), "-c:a", "aac", "-b:a", "64k", str(out)],
+                   check=True)
+    add_end_creation_time(out, CREATION_TIME)
     aiff.unlink()
     txt.unlink()
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",

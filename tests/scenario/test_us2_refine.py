@@ -39,13 +39,18 @@ def test_minutes_doc_created_with_provenance(env, gw, doc):
     validate_frontmatter(fm)
     assert fm["source"] == f"[[{PFX} 주간회의 전사]]"
     assert fm["source_sha256"] == sha256_file(doc) and re.fullmatch(r"[0-9a-f]{64}", fm["source_sha256"])
-    assert fm["template"] == "minutes@v1"
+    assert fm["template"] == "minutes@v2"
     assert fm["model"] == "private"
     assert fm["windows"] >= 1
     assert fm["title"] == "주간회의 회의록"
     assert "## 액션아이템" in body
     assert all(c.model == "private" for c in gw.chat_calls)
     assert all(c.body.get("cache") == {"no-store": True} for c in gw.chat_calls)
+    # 내용 없이 분량을 볼 수 있는 지표(구간 결과 글자 수, 섹션별 항목 수)
+    job = next(json.loads(p.read_text()) for p in (env["audio"] / "jobs").glob("*-refine.json"))
+    m = job["metrics"]
+    assert len(m["map_chars"]) == fm["windows"] and all(isinstance(n, int) for n in m["map_chars"])
+    assert set(m["section_items"]) == {"개요", "주요 논의", "결정 사항", "액션아이템", "미결·후속 논의", "참석자"}
 
 
 @pytest.mark.scenario("US2-AS1")
@@ -178,5 +183,5 @@ def test_transcribe_rejects_unknown_refine_before_work(env, gw):
 def test_templates_lists_names_and_versions(env):
     r = st("templates")
     assert r.exit_code == 0
-    for name in ("minutes", "summary", "actions"):
-        assert re.search(rf"{name}\s+v1", r.output)
+    for name, ver in (("minutes", 2), ("summary", 1), ("actions", 1)):
+        assert re.search(rf"{name}\s+v{ver}", r.output)

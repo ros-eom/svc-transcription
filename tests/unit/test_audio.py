@@ -46,11 +46,20 @@ def test_audio_id_is_sha256_prefix(tmp_path):
     assert audio.audio_id(p) == hashlib.sha256(b"hello").hexdigest()[:12]
 
 
-def test_recorded_at_prefers_metadata(tmp_path):
+def test_recorded_at_metadata_is_end_time(tmp_path):
+    """음성 메모의 creation_time은 녹음이 끝난 시각이다(T064 인수 검증). 길이를 빼서 시작 시각을 쓴다."""
     p = make_m4a(tmp_path / "a.m4a", 1.0, creation_time="2026-11-06T08:26:17Z")
-    dt, source = audio.recorded_at(p, audio.probe(p))
+    info = audio.ProbeInfo(duration=3353.57, creation_time="2026-11-06T08:26:17Z")
+    dt, source = audio.recorded_at(p, info)
     assert source == "metadata"
-    assert dt == datetime(2026, 11, 6, 17, 26, 17, tzinfo=KST)
+    assert dt == datetime(2026, 11, 6, 16, 30, 23, tzinfo=KST)
+
+
+def test_recorded_at_rounds_to_nearest_second(tmp_path):
+    p = make_m4a(tmp_path / "a.m4a", 1.0, creation_time=None)
+    info = audio.ProbeInfo(duration=2.6, creation_time="2026-11-08T01:30:03Z")
+    dt, _ = audio.recorded_at(p, info)
+    assert dt == datetime(2026, 11, 8, 10, 30, 0, tzinfo=KST)
 
 
 def test_recorded_at_falls_back_to_file_time(tmp_path):

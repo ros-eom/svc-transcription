@@ -70,10 +70,11 @@ AUDIO_ROOT/
   jobs/<job_id>.json
 ```
 
-- 날짜 prefix는 녹음 시각(KST)이다: 녹음 파일의 creation_time → 파일 생성 시각 → 수정 시각 순.
+- 날짜 prefix는 녹음 시작 시각(KST)이다: 녹음 파일의 creation_time → 파일 생성 시각 → 수정 시각 순.
+  음성 메모의 creation_time은 녹음이 끝난 시각이라 녹음 길이를 빼서 쓴다.
 - `<제목>`은 `--title`, 없으면 원본 파일 이름이다. 모델이 붙인 제목과 요약은 문서 머리말(`title`, `summary`)에만 들어간다.
 - 회의록은 개요 / 주요 논의 / 결정 사항 / 액션아이템(체크리스트) / 미결·후속 논의 / 참석자 순서이며, 항목마다
-  근거 시각 `[hh:mm:ss]`가 붙는다. 형식이 어긋나면 머리말 `warnings`에 남긴다.
+  근거 시각 `[hh:mm:ss]`가 붙는다. 주요 논의는 주제마다 구체적인 내용·이유·숫자를 하위 항목으로 적는다(minutes@v2). 형식이 어긋나면 머리말 `warnings`에 남긴다.
 - 정제 문서 머리말의 `source_sha256`으로 출처 전사가 바뀌었는지 알 수 있다(`st status`).
 - 전체 규칙: [폴더·이름 계약](specs/001-local-transcribe-refine/contracts/folder-layout.md),
   [머리말 스키마](specs/001-local-transcribe-refine/contracts/frontmatter.schema.json).

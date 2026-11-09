@@ -10,7 +10,7 @@ DB는 없다. 모든 엔티티는 파일이다. 위치 규칙은 [contracts/fold
 | audio_id | 원본 파일 내용 sha256의 앞 12자(hex) | 식별자. 같은 내용 = 같은 녹음(FR-006) |
 | original | `original.<ext>` | 명령 입력은 복사, inbox 입력은 이동(FR-005) |
 | source_name | 원래 파일 이름(NFC) | `recording.json`에 저장 |
-| recorded_at | 녹음 시각(KST, ISO 8601) | R5 우선순위: creation_time → birth → mtime |
+| recorded_at | 녹음 시작 시각(KST, ISO 8601) | R5 우선순위: creation_time(종료 시각) − 길이 → birth → mtime |
 | recorded_at_source | `metadata` / `birth` / `mtime` | |
 | duration_s | 길이(초) | ffprobe |
 | segments | `segments.json` | 병합된 전체 segment(시각 보정 완료) |

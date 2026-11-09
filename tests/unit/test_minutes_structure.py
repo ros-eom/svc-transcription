@@ -41,6 +41,20 @@ def test_items_need_evidence_time():
     assert any("근거 시각" in x for x in check(text))
 
 
+def test_nested_sub_items_do_not_need_time():
+    """주제별 상세(v2): 들여쓴 하위 항목은 근거 시각 없이 써도 된다."""
+    text = VALID_MINUTES.replace("- 일정 논의 [00:00:10]", "- 일정 논의 [00:00:10]\n  - 세부 내용 하나\n  - 세부 내용 둘")
+    assert check(text) == []
+
+
+def test_minutes_template_v2_asks_for_detail():
+    """56분 회의 회의록이 441자로 줄어든 문제(T064): 구간 단계에서 한 줄 요약을 시키지 않는다."""
+    assert MINUTES.version == 2 and MINUTES.ref == "minutes@v2"
+    assert "한 줄" not in MINUTES.map_prompt
+    assert "하위 항목" in MINUTES.map_prompt and "하위 항목" in MINUTES.reduce_prompt
+    assert refine.REDUCE_MAX_TOKENS >= 3000
+
+
 def test_warnings_contain_no_content():
     text = VALID_MINUTES.replace("- 일정 논의 [00:00:10]", "- 비밀 프로젝트 논의")
     assert all("비밀" not in x for x in check(text))

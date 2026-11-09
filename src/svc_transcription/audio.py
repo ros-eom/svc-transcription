@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .documents import KST
@@ -93,12 +93,20 @@ def _parse_utc(value: str) -> datetime | None:
     return dt
 
 
+def _round_second(dt: datetime) -> datetime:
+    return (dt + timedelta(microseconds=500_000)).replace(microsecond=0)
+
+
 def recorded_at(path: Path, info: ProbeInfo) -> tuple[datetime, str]:
-    """녹음 시각(KST)과 출처. creation_time → birth → mtime (R5)."""
+    """녹음 시작 시각(KST)과 출처. creation_time → birth → mtime (R5).
+
+    음성 메모의 creation_time은 녹음이 끝난 시각이라(T064 인수 검증) 길이를 빼서 시작 시각을 구한다.
+    """
     if info.creation_time:
-        dt = _parse_utc(info.creation_time)
-        if dt:
-            return dt.astimezone(KST).replace(microsecond=0), "metadata"
+        end = _parse_utc(info.creation_time)
+        if end:
+            start = end - timedelta(seconds=info.duration or 0)
+            return _round_second(start.astimezone(KST)), "metadata"
     st = os.stat(path)
     birth = getattr(st, "st_birthtime", None)
     if birth:

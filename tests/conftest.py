@@ -58,17 +58,44 @@ def make_wav(path: Path, seconds: float, silences: list[tuple[float, float]] | N
     return path
 
 
+START_UTC = "2026-11-08T01:30:00Z"  # 합성 녹음의 시작 시각(KST 10:30)
+_END = object()
+
+
+def add_end_creation_time(path: Path, start_utc: str = START_UTC) -> Path:
+    """음성 메모처럼 creation_time에 녹음이 끝난 시각(시작 + 길이)을 넣는다."""
+    import math
+    import subprocess
+    from datetime import datetime, timedelta
+
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(path)], capture_output=True, text=True, check=True).stdout)
+    # mp4는 creation_time을 초 단위로 잘라 저장한다. 실제 녹음기처럼 끝난 시각을 다음 초로 올려 넣는다.
+    end = datetime.fromisoformat(start_utc.replace("Z", "+00:00")) + timedelta(seconds=math.ceil(dur))
+    tmp = path.with_name(path.stem + ".meta" + path.suffix)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c", "copy", "-metadata",
+                    f"creation_time={end.strftime('%Y-%m-%dT%H:%M:%SZ')}", str(tmp)], check=True)
+    tmp.replace(path)
+    return path
+
+
 def make_m4a(path: Path, seconds: float, silences: list[tuple[float, float]] | None = None,
-             creation_time: str | None = "2026-11-08T01:30:00Z") -> Path:
-    """make_wav 결과를 AAC m4a로 바꾼다. creation_time 메타데이터(UTC)를 넣을 수 있다."""
+             creation_time: str | None | object = _END) -> Path:
+    """make_wav 결과를 AAC m4a로 바꾼다.
+
+    creation_time 기본값은 녹음 종료 시각(START_UTC + 길이)이라 녹음 시각이 KST 10:30이 된다.
+    문자열을 주면 그대로 넣고, None이면 넣지 않는다.
+    """
     import subprocess
 
     wav = make_wav(path.with_suffix(".src.wav"), seconds, silences)
     cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-c:a", "aac", "-b:a", "64k"]
-    if creation_time:
+    if isinstance(creation_time, str):
         cmd += ["-metadata", f"creation_time={creation_time}"]
     subprocess.run(cmd + [str(path)], check=True)
     wav.unlink()
+    if creation_time is _END:
+        add_end_creation_time(path)
     return path
 
 

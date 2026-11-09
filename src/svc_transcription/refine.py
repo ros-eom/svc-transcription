@@ -27,8 +27,8 @@ from .sanitize import nfc, sanitize_llm_markdown
 from .transcript import Paragraph, estimate_tokens, hms, parse_body, windows
 
 TOKEN_BUDGET = 14_000  # num_ctx 16384의 여유분 (contracts/gateway-usage.md)
-MAP_MAX_TOKENS = 1200
-REDUCE_MAX_TOKENS = 2000
+MAP_MAX_TOKENS = 1500
+REDUCE_MAX_TOKENS = 3500  # 주제별 상세 회의록(약 2,000~4,000자, 글자당 0.6토큰)
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _TIME_RE = re.compile(r"\[\d{2}:\d{2}:\d{2}\]")
 _CHECK_RE = re.compile(r"^- \[ \] \S.* · 담당: \S.* · 기한: \S.*$")
@@ -156,8 +156,8 @@ def validate_structure(text: str, tpl: Template) -> list[str]:
         warnings.append("섹션 순서가 템플릿과 다르다")
     secs = _sections(text)
 
-    def items(name: str) -> list[str]:
-        return [ln.strip() for ln in secs.get(name, "").splitlines() if ln.strip()]
+    def items(name: str) -> list[str]:  # 들여쓴 하위 항목은 형식 검사에서 뺀다
+        return [ln.strip() for ln in secs.get(name, "").splitlines() if ln.strip() and not ln[:1].isspace()]
 
     if tpl.overview_section and len(items(tpl.overview_section)) > 3:
         warnings.append(f"{tpl.overview_section}가 3줄을 넘는다")
@@ -173,6 +173,14 @@ def validate_structure(text: str, tpl: Template) -> list[str]:
     if no_time:
         warnings.append(f"근거 시각 없는 항목 {no_time}개")
     return warnings
+
+
+def section_item_counts(text: str, tpl: Template) -> dict[str, int]:
+    """섹션별 최상위 항목 수(`- 없음` 제외). 내용 없이 분량을 보는 지표."""
+    secs = _sections(text)
+    return {s: sum(1 for ln in secs.get(s, "").splitlines()
+                   if ln.startswith("-") and ln.strip() not in _NONE_ITEMS and ln.strip() != "-")
+            for s in tpl.required_sections}
 
 
 _BARE_TIME = re.compile(r"[\[(（]?\b(\d{1,2}):(\d{2}):(\d{2})\b[\])）]?")
@@ -310,7 +318,8 @@ def refine(settings: Settings, transcript: Path, template: str, *, allow_cloud: 
         written = write_doc(target if force else unique_path(target, False), fm, result.rstrip() + "\n",
                             force=force)
         metrics = {"windows": len(wins), "elapsed_s": round(time.monotonic() - t0, 2),
-                   "warnings": len(warnings), "chars": len(result), "alias": alias}
+                   "warnings": len(warnings), "chars": len(result), "alias": alias,
+                   "map_chars": [len(o) for _, o in notes], "section_items": section_item_counts(result, tpl)}
         store.finish(job, **metrics)
         if warnings:
             log.info("형식 경고와 함께 저장", extra={"job_id": job.job_id, "status": "warnings"})
