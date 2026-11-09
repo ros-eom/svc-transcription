@@ -39,7 +39,7 @@ def test_minutes_doc_created_with_provenance(env, gw, doc):
     validate_frontmatter(fm)
     assert fm["source"] == f"[[{PFX} 주간회의 전사]]"
     assert fm["source_sha256"] == sha256_file(doc) and re.fullmatch(r"[0-9a-f]{64}", fm["source_sha256"])
-    assert fm["template"] == "minutes@v3"
+    assert fm["template"] == "minutes@v4"
     assert fm["model"] == "private"
     assert fm["windows"] >= 1
     assert fm["title"] == "주간회의 회의록"
@@ -184,7 +184,7 @@ def test_transcribe_rejects_unknown_refine_before_work(env, gw):
 def test_templates_lists_names_and_versions(env):
     r = st("templates")
     assert r.exit_code == 0
-    for name, ver in (("minutes", 3), ("summary", 1), ("actions", 1)):
+    for name, ver in (("minutes", 4), ("summary", 1), ("actions", 1)):
         assert re.search(rf"{name}\s+v{ver}", r.output)
 
 

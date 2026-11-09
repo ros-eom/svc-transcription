@@ -13,7 +13,7 @@ def check(text):
 
 
 def test_minutes_template_v3_is_topic_layout():
-    assert MINUTES.version == 3 and MINUTES.ref == "minutes@v3"
+    assert MINUTES.version == 4 and MINUTES.ref == "minutes@v4"
     assert MINUTES.layout == "topics"
     assert MINUTES.topic_columns == ["구분", "세부 정책"]
     assert MINUTES.followup_columns == ["구분", "내용", "담당", "기한"]
@@ -150,3 +150,48 @@ def test_unparseable_map_notes_saved_with_warnings(settings, gw):
     res = refine.refine(settings, doc, "minutes", client=GatewayClient(settings))
     fm, _ = read_doc(res.doc_path)
     assert fm["warnings"]
+
+
+# ---------------------------------------------------------------- T064 평가에서 나온 map 출력 흔들림(합성 예)
+
+MESSY_NOTE = """주제: 출장비 규정 [00:01:00]
+- 구분: 숙박비 · 상태: ✅ · 내용: 1박 상한은 12만 원이다.
+- 구분: 문제점: 내용
+- ✅ 문제점: 영수증 누락이 잦다.
+- 출장비 규정: 교통비는 실비로 정산한다.
+- 내용: 정산 양식을 새로 만든다.
+- 담당: 총무팀
+- 기한: 다음 달
+- (구분): (상태) (내용)
+주제: (주제 이름) [00:02:00]
+- 배경: 설명
+후속:
+- 다른 부서 결정: 단가 정의, 상대가 넘겨줄 것: 단가 정의, 우리가 할 것: 단가 정의
+- 우리가 할 것 / 출장 신청 화면을 만든다 / ? / ?
+"""
+
+
+def test_parse_strips_label_echo_and_placeholders():
+    topics, follows = refine.parse_map_notes(MESSY_NOTE, 0.0)
+    assert [t.name for t in topics] == ["출장비 규정"]  # 자리 표시 주제는 버린다
+    rows = topics[0].rows
+    assert ("숙박비", "✅ 1박 상한은 12만 원이다.") in rows  # "구분: · 상태: · 내용:" 이름표를 걷어낸다
+    assert ("문제점", "✅ 영수증 누락이 잦다.") in rows  # 상태가 구분 앞에 와도 내용 앞으로
+    assert ("내용", "교통비는 실비로 정산한다.") in rows  # 주제 이름을 구분으로 쓴 경우
+    assert all(c not in ("내용", "(상태) (내용)") and "구분" not in label for label, c in rows)
+    assert not any(label in ("담당", "기한") for label, _ in rows)
+    # 주제 안에 섞인 "내용/담당/기한"은 후속 할 일로 옮기고, 템플릿을 그대로 따라 쓴 줄은 버린다
+    assert ("다시 확인할 것", "정산 양식을 새로 만든다.", "총무팀", "다음 달") in follows
+    assert ("우리가 할 것", "출장 신청 화면을 만든다", "?", "?") in follows
+    assert len(follows) == 2
+
+
+def test_minutes_v3_uses_ten_minute_windows():
+    assert MINUTES.window_seconds == 600
+    assert refine.window_seconds_for(MINUTES, 1200) == 600
+    assert refine.window_seconds_for(MINUTES, 60) == 60  # 테스트·튜닝 값이 더 짧으면 그것을 쓴다
+
+
+def test_map_prompt_has_concrete_example_and_policy_tone():
+    assert "예시" in MINUTES.map_prompt and "한다" in MINUTES.map_prompt
+    assert "(구분)" not in MINUTES.map_prompt  # 자리 표시를 그대로 따라 쓰지 않게 괄호 자리 표시를 쓰지 않는다

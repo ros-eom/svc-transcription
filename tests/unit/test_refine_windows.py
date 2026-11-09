@@ -28,13 +28,13 @@ def test_window_split_when_over_budget():
 
 @pytest.mark.scenario("US2-AS6")
 def test_map_per_window_then_one_reduce(settings, gw):
-    # 1시간 분량: 60초마다 문단 → 1,200초 구간 3개
+    # 1시간 분량: 60초마다 문단 → 회의록(minutes@v4)은 600초 구간 6개(설정 1,200초보다 템플릿 값이 짧다)
     doc = make_transcript(settings.docs_root, [(i * 60.0, f"문단{i}") for i in range(60)])
     settings.refine_window_seconds = 1200
     res = refine.refine(settings, doc, "minutes", client=GatewayClient(settings))
     stages = [c.stage for c in gw.chat_calls]
-    assert stages == ["map", "map", "map", "reduce"]
-    assert res.windows == 3
+    assert stages == ["map"] * 6 + ["reduce"]
+    assert res.windows == 6
     # 앞·중간·끝 구간이 모두 map 입력에 들어갔다
-    firsts = [c.body["messages"][-1]["content"] for c in gw.chat_calls[:3]]
-    assert "[00:00:00]" in firsts[0] and "[00:20:00]" in firsts[1] and "[00:59:00]" in firsts[2]
+    firsts = [c.body["messages"][-1]["content"] for c in gw.chat_calls[:6]]
+    assert "[00:00:00]" in firsts[0] and "[00:30:00]" in firsts[3] and "[00:59:00]" in firsts[5]

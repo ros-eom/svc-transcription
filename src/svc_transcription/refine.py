@@ -50,6 +50,7 @@ class Template:
     evidence_sections: list[str] = field(default_factory=list)
     # layout: topics (minutes@v3) — 주제별 표 + 후속 할 일 표
     layout: str = "sections"
+    window_seconds: int | None = None  # 템플릿이 더 짧은 정제 구간을 원할 때(minutes@v4: 600)
     topic_columns: list[str] = field(default_factory=list)
     followup_section: str | None = None
     followup_columns: list[str] = field(default_factory=list)
@@ -103,7 +104,8 @@ def _parse_template(path: Path) -> Template:
         required_sections=list(head.get("required_sections") or []),
         overview_section=head.get("overview_section"), checklist_section=head.get("checklist_section"),
         evidence_sections=list(head.get("evidence_sections") or []),
-        layout=head.get("layout", "sections"), topic_columns=list(head.get("topic_columns") or []),
+        layout=head.get("layout", "sections"),
+        window_seconds=int(head["window_seconds"]) if head.get("window_seconds") else None, topic_columns=list(head.get("topic_columns") or []),
         followup_section=head.get("followup_section"), followup_columns=list(head.get("followup_columns") or []),
         followup_groups=list(head.get("followup_groups") or []),
     )
@@ -123,6 +125,11 @@ def load_template(tdir: Path | None, name: str) -> Template:
 
 
 # ------------------------------------------------------------------ 구간
+
+
+def window_seconds_for(tpl: Template, configured: int) -> int:
+    """정제 구간 길이: 설정값과 템플릿 값 중 짧은 쪽(작은 모델은 짧은 구간을 더 잘 정리한다)."""
+    return min(configured, tpl.window_seconds) if tpl.window_seconds else configured
 
 
 def window_text(paras: list[Paragraph]) -> str:
@@ -357,22 +364,56 @@ def _group(label: str, groups: list[str]) -> str:
     return groups[-1] if groups else label
 
 
+_LABEL_ECHO = re.compile(r"^구분\s*[:：]\s*(.+?)\s*[·,]\s*상태\s*[:：]\s*(\S*)\s*[·,]\s*내용\s*[:：]\s*(.+)$")
+_PLACEHOLDERS = ("(구분)", "(상태)", "(내용)", "(주제", "(할 일)", "(담당", "(기한")
+_EMPTY_CONTENT = {"", "내용", "설명", "없음", "-", "?"}
+
+
+def _topic_row(item: str, topic: str) -> tuple[str, str] | None:
+    """주제 아래 한 줄을 (구분, 내용)으로. 템플릿 이름표를 그대로 따라 쓴 줄은 고치거나 버린다."""
+    m = _LABEL_ECHO.match(item)
+    if m:
+        label, content = m.group(1), f"{m.group(2)} {m.group(3)}".strip()
+    else:
+        mark = item[0] if item[:1] in STATUS_MARKS else ""
+        rest = item[1:].strip() if mark else item
+        label, sep, content = (x.strip() for x in rest.partition(":"))
+        if label == "구분":
+            return None
+        if not sep or not content or len(label) > 15:
+            label, content = "내용", rest
+        if label == topic:
+            label = "내용"
+        content = f"{mark} {content}".strip() if mark else content
+    label, content = _cell(label), _cell(content)
+    if content.lstrip("".join(STATUS_MARKS)).strip() in _EMPTY_CONTENT:
+        return None
+    return label or "내용", content
+
+
 def parse_map_notes(text: str, window_start: float,
                     groups: tuple[str, ...] = ("다른 부서 결정", "상대가 넘겨줄 것", "우리가 할 것", "다시 확인할 것"),
                     ) -> tuple[list[Topic], list[tuple[str, str, str, str]]]:
-    """구간 정리(map 출력)를 주제·행과 후속 할 일로 읽는다. 형식이 조금 흔들려도 읽는다."""
+    """구간 정리(map 출력)를 주제·행과 후속 할 일로 읽는다. 작은 모델의 흔한 흔들림을 고친다:
+    템플릿 이름표·자리 표시를 따라 쓴 줄, 상태가 구분 앞에 온 줄, 주제 안에 섞인 내용/담당/기한 줄."""
     topics: list[Topic] = []
-    follows: list[tuple[str, str, str, str]] = []
+    follows: list[list[str]] = []
     mode = None
+    last_follow: list[str] | None = None
     for raw in text.splitlines():
         plain = _MD_MARKS.sub("", raw).strip()
         if not plain:
             continue
         m = _TOPIC_LINE.match(plain)
         if m:
+            name = _cell(m.group(1))
+            if re.fullmatch(r"\(.*\)", name) or not name:
+                mode = "skip"
+                continue
             t = f"{int(m.group(2)):02d}:{m.group(3)}:{m.group(4)}" if m.group(2) else hms(window_start)
-            topics.append(Topic(_cell(m.group(1)), t, []))
+            topics.append(Topic(name, t, []))
             mode = "topic"
+            last_follow = None
             continue
         if re.match(r"^후속(\s*할\s*일)?\s*[:：]?\s*$", plain):
             mode = "follow"
@@ -380,26 +421,37 @@ def parse_map_notes(text: str, window_start: float,
         if not plain.startswith("-"):
             continue
         item = plain[1:].strip()
-        if not item or item in ("없음", "없음."):
+        if not item or item in ("없음", "없음.") or any(ph in item for ph in _PLACEHOLDERS):
             continue
         if mode == "follow":
+            if sum(g in item for g in groups) >= 2:  # 템플릿을 그대로 따라 쓴 줄
+                continue
             parts = [x.strip() for x in item.split(" / ")]
             if len(parts) < 2:
                 parts = [x.strip() for x in item.split("/")]
             content = parts[1] if len(parts) > 1 else parts[0]
             owner = parts[2] if len(parts) > 2 and parts[2] else "?"
             due = parts[3] if len(parts) > 3 and parts[3] else "?"
-            row = (_group(parts[0], list(groups)), _cell(content), _cell(owner), _cell(due))
-            if row not in follows:
+            row = [_group(parts[0], list(groups)), _cell(content), _cell(owner), _cell(due)]
+            if _cell(content) not in _EMPTY_CONTENT and row not in follows:
                 follows.append(row)
         elif mode == "topic":
-            label, sep, content = item.partition(":")
-            if not sep or not content.strip() or len(label.strip()) > 15:
-                label, content = "내용", item
-            row = (_cell(label), _cell(content))
-            if row not in topics[-1].rows:
-                topics[-1].rows.append(row)
-    return topics, follows
+            label, _, value = (x.strip() for x in item.partition(":"))
+            rows = topics[-1].rows
+            if label == "담당" and rows and rows[-1][0] == "내용":  # 주제 안에 섞인 할 일
+                content = rows.pop()[1]
+                last_follow = [_group(content, list(groups)), content, _cell(value) or "?", "?"]
+                follows.append(last_follow)
+                continue
+            if label in ("담당", "기한"):
+                if label == "기한" and last_follow is not None:
+                    last_follow[3] = _cell(value) or "?"
+                continue
+            last_follow = None
+            row = _topic_row(item, topics[-1].name)
+            if row and row not in rows:
+                rows.append(row)
+    return topics, [tuple(r) for r in follows]
 
 
 def merge_groups(answer: str, topics: list[Topic]) -> tuple[list[list[int]], list[str]]:
@@ -605,7 +657,7 @@ def refine(settings: Settings, transcript: Path, template: str, *, allow_cloud: 
 
     map_system = f"단계: map\n{tpl.map_prompt}"
     reduce_system = f"단계: reduce\n{tpl.reduce_prompt}"
-    wins = plan_windows(paras, settings.refine_window_seconds, map_system) if paras else [[]]
+    wins = plan_windows(paras, window_seconds_for(tpl, settings.refine_window_seconds), map_system) if paras else [[]]
     store = JobStore(settings.audio_root)
     key = f"{tpl.ref}:{src_sha[:12]}"
     prev = store.find_resumable(aid, "refine", key=key) if resume else None
