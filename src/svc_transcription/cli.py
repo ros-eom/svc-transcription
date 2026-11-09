@@ -130,6 +130,39 @@ def refine(
 
 
 @app.command()
+def copy(doc: Path = typer.Argument(..., help="문서(.md). 보통 회의록")) -> None:
+    """문서의 머리말을 뺀 본문을 클립보드에 복사한다(Confluence 붙여넣기용)."""
+    import os
+    import shlex
+    import subprocess
+
+    from .documents import nfc, read_doc
+    from .errors import EnvError, InputError
+
+    def run(s: config.Settings) -> int:
+        path = Path(nfc(str(doc))).resolve()
+        try:
+            path.relative_to(s.docs_root.resolve())
+        except ValueError:
+            raise InputError("문서는 문서 폴더(DOCS_ROOT) 안에 있어야 한다") from None
+        if not path.is_file() or path.suffix != ".md":
+            raise InputError("마크다운 문서가 없다")
+        _, body = read_doc(path)
+        cmd = shlex.split(os.environ.get("ST_CLIPBOARD_CMD") or "pbcopy")
+        try:
+            r = subprocess.run(cmd, input=body.encode("utf-8"), stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, check=False)
+        except FileNotFoundError:
+            raise EnvError("클립보드 명령(pbcopy)을 찾을 수 없다") from None
+        if r.returncode != 0:
+            raise EnvError("클립보드에 복사하지 못했다")
+        info(f"본문 {len(body)}자를 클립보드에 복사했다(머리말 제외). Confluence 편집기에 붙여 넣는다.")
+        return 0
+
+    run_command(run)
+
+
+@app.command()
 def templates() -> None:
     """사용 가능한 정제 템플릿을 보여 준다."""
     from . import refine as rf

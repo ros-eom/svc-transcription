@@ -3,7 +3,7 @@
 이 Mac의 한국어 회의 녹음을 로컬 svc-ai-gateway로 전사하고, 로컬 모델로 회의록·요약·액션아이템을 만드는 CLI(`st`). 사람용 설명은 README.md, 설계는 specs/001-local-transcribe-refine/.
 
 ## Commands
-- 실행: `uv run st <transcribe|refine|templates|watch|status|rename|doctor>` (설정은 `.env`, `.env.example` 참고)
+- 실행: `uv run st <transcribe|refine|copy|templates|watch|status|rename|doctor>` (설정은 `.env`, `.env.example` 참고)
 - 1단계 테스트(모킹): `uv run pytest` — 기본 addopts가 `gateway`·`gateway_manual`을 뺀다
 - 2단계 통합(실제 게이트웨이 + `say -v Yuna` 합성 음성): `uv run pytest -m gateway --junitxml=.reports/gateway.xml`. Ollama를 끈 수동 테스트는 `-m gateway_manual`
 - 시나리오 커버리지: `uv run python scripts/scenario_coverage.py` (quickstart.md 표의 1단계 ID마다 `scenario(...)` 테스트가 있어야 통과)
@@ -31,7 +31,7 @@
 ## Environment
 - 필수: `brew install ffmpeg`(시스템 ffmpeg/ffprobe), uv(Python 3.12; 시스템 Python은 3.9).
 - `.env`: `GATEWAY_BASE_URL`(loopback만 허용), `GATEWAY_KEY_FILE`(svc-ai-gateway가 발급, 권한 600), `DOCS_ROOT`, `AUDIO_ROOT`. 두 루트는 저장소 밖·서로 겹치지 않음·AUDIO_ROOT는 iCloud/CloudStorage 밖이어야 하고, 어기면 doctor 외 모든 명령이 종료 코드 3으로 멈춘다.
-- 테스트 튜닝용 환경 변수: `ST_CHUNK_SECONDS`, `ST_CHUNK_WINDOW`, `ST_REFINE_WINDOW_SECONDS`, `ST_RETRY_SLEEP_SCALE`, `ST_MIN_FREE_GB`, `ST_NO_DOTENV`.
+- 테스트 튜닝용 환경 변수: `ST_CHUNK_SECONDS`, `ST_CHUNK_WINDOW`, `ST_REFINE_WINDOW_SECONDS`, `ST_RETRY_SLEEP_SCALE`, `ST_MIN_FREE_GB`, `ST_NO_DOTENV`, `ST_CLIPBOARD_CMD`(`st copy`의 클립보드 명령).
 - 합성 음성은 `say -v Yuna`로 만든다. Eddy는 이 Mac에서 빈 음성(0.01초)을 내고, Whisper는 빈 소리에서 문장을 지어낸다.
 
 ## Repo Etiquette

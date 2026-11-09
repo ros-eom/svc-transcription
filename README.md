@@ -41,6 +41,7 @@ uv run st doctor          # gateway·key·ffmpeg·paths가 PASS인지 확인
 |---|---|
 | `st transcribe <음성> [--dest 폴더] [--title 제목] [--refine minutes]` | 전사 문서를 만든다. `--refine`으로 정제까지 이어서 |
 | `st refine <전사.md> --template minutes\|summary\|actions` | 정제 문서를 만든다(로컬 모델) |
+| `st copy <문서.md>` | 머리말을 뺀 본문을 클립보드에 복사한다(Confluence 붙여넣기용) |
 | `st templates` | 템플릿 목록과 버전 |
 | `st watch [--refine minutes]` | `AUDIO_ROOT/inbox`에 넣은 녹음을 하나씩 자동 처리 |
 | `st status [--json]` | 작업 진행률, 전사가 바뀌어 다시 만들어야 할 정제 문서 |
@@ -73,8 +74,10 @@ AUDIO_ROOT/
 - 날짜 prefix는 녹음 시작 시각(KST)이다: 녹음 파일의 creation_time → 파일 생성 시각 → 수정 시각 순.
   음성 메모의 creation_time은 녹음이 끝난 시각이라 녹음 길이를 빼서 쓴다.
 - `<제목>`은 `--title`, 없으면 원본 파일 이름이다. 모델이 붙인 제목과 요약은 문서 머리말(`title`, `summary`)에만 들어간다.
-- 회의록은 개요 / 주요 논의 / 결정 사항 / 액션아이템(체크리스트) / 미결·후속 논의 / 참석자 순서이며, 항목마다
-  근거 시각 `[hh:mm:ss]`가 붙는다. 주요 논의는 주제마다 구체적인 내용·이유·숫자를 하위 항목으로 적는다(minutes@v2). 형식이 어긋나면 머리말 `warnings`에 남긴다.
+- 회의록(minutes@v3)은 Confluence에 붙여 넣는 표 형식이다: 회의 정보 표(일시는 녹음 시각으로 자동, 참석자는 빈칸) →
+  주제별 `## 번호. 주제 [hh:mm:ss]`와 `구분 · 세부 정책` 표 → 마지막 후속 할 일 표(다른 부서 결정 / 상대가 넘겨줄 것 /
+  우리가 할 것 / 다시 확인할 것). 항목 상태는 ✅ 확정 · ⏳ 다른 부서 결정 필요 · ❓ 확인 필요.
+  검토한 뒤 `st copy`로 본문을 복사해 Confluence 편집기에 붙여 넣는다. 형식이 어긋나면 머리말 `warnings`에 남긴다.
 - 정제 문서 머리말의 `source_sha256`으로 출처 전사가 바뀌었는지 알 수 있다(`st status`).
 - 전체 규칙: [폴더·이름 계약](specs/001-local-transcribe-refine/contracts/folder-layout.md),
   [머리말 스키마](specs/001-local-transcribe-refine/contracts/frontmatter.schema.json).

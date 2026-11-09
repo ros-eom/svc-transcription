@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -28,7 +29,7 @@ from .transcript import Paragraph, estimate_tokens, hms, parse_body, windows
 
 TOKEN_BUDGET = 14_000  # num_ctx 16384의 여유분 (contracts/gateway-usage.md)
 MAP_MAX_TOKENS = 1500
-REDUCE_MAX_TOKENS = 3500  # 주제별 상세 회의록(약 2,000~4,000자, 글자당 0.6토큰)
+REDUCE_MAX_TOKENS = 4500  # 주제별 표 회의록(약 3,000~6,000자, 글자당 0.6토큰 + 표 기호)
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _TIME_RE = re.compile(r"\[\d{2}:\d{2}:\d{2}\]")
 _CHECK_RE = re.compile(r"^- \[ \] \S.* · 담당: \S.* · 기한: \S.*$")
@@ -46,6 +47,12 @@ class Template:
     overview_section: str | None = None
     checklist_section: str | None = None
     evidence_sections: list[str] = field(default_factory=list)
+    # layout: topics (minutes@v3) — 주제별 표 + 후속 할 일 표
+    layout: str = "sections"
+    topic_columns: list[str] = field(default_factory=list)
+    followup_section: str | None = None
+    followup_columns: list[str] = field(default_factory=list)
+    followup_groups: list[str] = field(default_factory=list)
 
     @property
     def ref(self) -> str:
@@ -95,6 +102,9 @@ def _parse_template(path: Path) -> Template:
         required_sections=list(head.get("required_sections") or []),
         overview_section=head.get("overview_section"), checklist_section=head.get("checklist_section"),
         evidence_sections=list(head.get("evidence_sections") or []),
+        layout=head.get("layout", "sections"), topic_columns=list(head.get("topic_columns") or []),
+        followup_section=head.get("followup_section"), followup_columns=list(head.get("followup_columns") or []),
+        followup_groups=list(head.get("followup_groups") or []),
     )
 
 
@@ -145,6 +155,8 @@ def plan_windows(paras: list[Paragraph], seconds: float, system_prompt: str, max
 
 def validate_structure(text: str, tpl: Template) -> list[str]:
     """형식 문제 목록(내용은 넣지 않는다)."""
+    if tpl.layout == "topics":
+        return validate_topics(text, tpl)
     warnings: list[str] = []
     headings = [m.group(1).strip() for m in re.finditer(r"^## (.+)$", text, re.M)]
     missing = [s for s in tpl.required_sections if s not in headings]
@@ -175,8 +187,172 @@ def validate_structure(text: str, tpl: Template) -> list[str]:
     return warnings
 
 
+# ------------------------------------------------------------------ 주제별 표 회의록(layout: topics)
+
+_TOPIC_RE = re.compile(r"^## (\d+)\. (.+?) \[(\d{2}:\d{2}:\d{2})\]\s*$")
+_SEP_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+STATUS_MARKS = ("✅", "⏳", "❓")
+LEGEND = "✅ 확정 · ⏳ 다른 부서 결정 필요 · ❓ 확인 필요"
+STT_NOTE = "> 음성 인식(STT) 결과로 만든 초안이다. 고유명사와 용어가 틀릴 수 있고, 애매한 곳은 ❓로 표시했다."
+
+
+def _cells(line: str) -> list[str]:
+    t = line.strip()
+    if t.startswith("|"):
+        t = t[1:]
+    if t.endswith("|"):
+        t = t[:-1]
+    return [c.strip() for c in t.split("|")]
+
+
+def _row(cells: list[str]) -> str:
+    return "| " + " | ".join(cells) + " |"
+
+
+def _tables(text: str) -> list[tuple[int, list[str]]]:
+    """(시작 줄 번호, 표 줄들) 목록. `|`로 시작하는 연속된 줄을 표 하나로 본다."""
+    out: list[tuple[int, list[str]]] = []
+    cur: list[str] = []
+    start = 0
+    for i, line in enumerate(text.splitlines() + [""]):
+        if line.lstrip().startswith("|"):
+            if not cur:
+                start = i
+            cur.append(line)
+        elif cur:
+            out.append((start, cur))
+            cur = []
+    return out
+
+
+def normalize_tables(text: str) -> str:
+    """작은 모델의 표 흔들림을 고친다: 구분선 다시 쓰기, 남는 칸은 마지막 칸에 ` / `로 합치고 모자란 칸은 채운다."""
+    out: list[str] = []
+    rows: list[str] = []
+
+    def flush() -> None:
+        if not rows:
+            return
+        n = len(_cells(rows[0]))
+        out.append(_row(_cells(rows[0])))
+        out.append("|" + "|".join(["---"] * n) + "|")
+        for r in rows[1:]:
+            if _SEP_RE.match(r.strip()):
+                continue
+            c = _cells(r)
+            if len(c) > n:
+                c = c[:n - 1] + [" / ".join(x for x in c[n - 1:] if x)]
+            out.append(_row(c + [""] * (n - len(c))))
+        rows.clear()
+
+    for line in text.splitlines():
+        if line.lstrip().startswith("|"):
+            rows.append(line)
+        else:
+            flush()
+            out.append(line)
+    flush()
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def _topic_blocks(text: str, tpl: Template) -> tuple[list[tuple[str, str]], list[str], str | None, list[str]]:
+    """(주제 제목, 본문) 목록, 형식이 틀린 `##` 제목들, 후속 할 일 본문, `##` 제목 순서."""
+    topics: list[tuple[str, str]] = []
+    bad: list[str] = []
+    follow: str | None = None
+    order: list[str] = []
+    cur: list[str] | None = None
+    kind = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            m = _TOPIC_RE.match(line)
+            if m:
+                kind, cur = "topic", []
+                topics.append((m.group(2).strip(), ""))
+                order.append("topic")
+            elif line[3:].strip() == tpl.followup_section:
+                kind, cur = "follow", []
+                follow = ""
+                order.append("follow")
+            else:
+                kind, cur = "bad", None
+                bad.append(line)
+                order.append("bad")
+            continue
+        if kind == "topic":
+            topics[-1] = (topics[-1][0], topics[-1][1] + line + "\n")
+        elif kind == "follow":
+            follow = (follow or "") + line + "\n"
+    return topics, bad, follow, order
+
+
+def _table_rows(block: str, columns: list[str]) -> list[list[str]] | None:
+    """block 안에서 머리가 columns인 표의 데이터 행. 없으면 None."""
+    for _, rows in _tables(block):
+        if _cells(rows[0]) == columns:
+            return [_cells(r) for r in rows[1:] if not _SEP_RE.match(r.strip())]
+    return None
+
+
+def validate_topics(text: str, tpl: Template) -> list[str]:
+    warnings: list[str] = []
+    if re.search(r"^# ", text, re.M):
+        warnings.append("제목(#)을 쓰지 않는다")
+    if re.search(r"^\s*- \[[ xX]\]", text, re.M):
+        warnings.append("체크리스트 대신 후속 할 일 표를 쓴다")
+    topics, bad, follow, order = _topic_blocks(text, tpl)
+    if bad:
+        warnings.append(f"주제 제목 형식 위반 {len(bad)}개(## 번호. 주제 [hh:mm:ss])")
+    if not topics:
+        warnings.append("주제 섹션이 없다")
+    no_table = sum(1 for _, b in topics if _table_rows(b, tpl.topic_columns) is None)
+    if no_table:
+        warnings.append(f"표 없는 주제 {no_table}개(| {' | '.join(tpl.topic_columns)} |)")
+    if follow is None:
+        warnings.append(f"섹션 누락: {tpl.followup_section}")
+    else:
+        if order and order[-1] != "follow":
+            warnings.append(f"{tpl.followup_section}은 마지막 섹션이어야 한다")
+        rows = _table_rows(follow, tpl.followup_columns)
+        if rows is None and follow.strip() and follow.strip() != "- 없음":
+            warnings.append(f"{tpl.followup_section} 표 형식 위반(| {' | '.join(tpl.followup_columns)} |)")
+        elif rows:
+            badg = sum(1 for r in rows if r and r[0] not in tpl.followup_groups)
+            if badg:
+                warnings.append(f"{tpl.followup_section} 구분 값 위반 {badg}행")
+    wrong = 0
+    for _, rows in _tables(text):
+        n = len(_cells(rows[0]))
+        wrong += sum(1 for r in rows[1:] if not _SEP_RE.match(r.strip()) and len(_cells(r)) != n)
+    if wrong:
+        warnings.append(f"표 열 수 위반 {wrong}행")
+    return warnings
+
+
+def meeting_header(tfm: dict, result: str) -> str:
+    """회의 정보 표(일시는 녹음 메타데이터로, 주제는 결과의 주제 제목으로)와 음성 인식 안내. 모델이 쓰지 않는다."""
+    start = datetime.fromisoformat(str(tfm["recorded_at"]))
+    dur = float(tfm.get("duration_s") or 0)
+    end = start + timedelta(seconds=dur)
+    end_s = end.strftime("%H:%M") if end.date() == start.date() else end.strftime("%Y-%m-%d %H:%M")
+    when = f"{start.strftime('%Y-%m-%d %H:%M')}~{end_s} ({round(dur / 60)}분)"
+    topics = [m.group(2).strip().replace("|", "·") for m in map(_TOPIC_RE.match, result.splitlines()) if m]
+    rows = [["항목", "내용"], ["일시", when], ["참석자", ""], ["주제", ", ".join(topics)], ["표기", LEGEND]]
+    table = [_row(rows[0]), "|---|---|"] + [_row(r) for r in rows[1:]]
+    return "\n".join(table) + "\n\n" + STT_NOTE + "\n"
+
+
 def section_item_counts(text: str, tpl: Template) -> dict[str, int]:
-    """섹션별 최상위 항목 수(`- 없음` 제외). 내용 없이 분량을 보는 지표."""
+    """섹션별 항목 수(`- 없음` 제외). 내용 없이 분량을 보는 지표."""
+    if tpl.layout == "topics":
+        topics, _, follow, _ = _topic_blocks(text, tpl)
+        cells = [r[1] for _, b in topics for r in (_table_rows(b, tpl.topic_columns) or []) if len(r) > 1]
+        follow_rows = _table_rows(follow or "", tpl.followup_columns) or []
+        counts = {"주제": len(topics)}
+        for mark in STATUS_MARKS:
+            counts[mark] = sum(c.count(mark) for c in cells) + sum(r[1].count(mark) for r in follow_rows if len(r) > 1)
+        counts[tpl.followup_section or "후속"] = len(follow_rows)
+        return counts
     secs = _sections(text)
     return {s: sum(1 for ln in secs.get(s, "").splitlines()
                    if ln.startswith("-") and ln.strip() not in _NONE_ITEMS and ln.strip() != "-")
@@ -198,7 +374,7 @@ def normalize_items(text: str) -> str:
 
 
 def _clean(text: str) -> str:
-    return normalize_items(sanitize_llm_markdown(_strip_fence(text)))
+    return normalize_tables(normalize_items(sanitize_llm_markdown(_strip_fence(text))))
 
 
 def _strip_fence(text: str) -> str:
@@ -315,8 +491,10 @@ def refine(settings: Settings, transcript: Path, template: str, *, allow_cloud: 
         if warnings:
             fm["warnings"] = warnings
         target = path.parent / refined_name(path, kind_ko)
-        written = write_doc(target if force else unique_path(target, False), fm, result.rstrip() + "\n",
-                            force=force)
+        body = result.rstrip() + "\n"
+        if tpl.layout == "topics":
+            body = meeting_header(tfm, result) + "\n" + body
+        written = write_doc(target if force else unique_path(target, False), fm, body, force=force)
         metrics = {"windows": len(wins), "elapsed_s": round(time.monotonic() - t0, 2),
                    "warnings": len(warnings), "chars": len(result), "alias": alias,
                    "map_chars": [len(o) for _, o in notes], "section_items": section_item_counts(result, tpl)}

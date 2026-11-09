@@ -133,24 +133,32 @@ def _default_stt(duration: float) -> dict:
             "text": "".join(s["text"] for s in segs), "segments": segs}
 
 
-VALID_MINUTES = """## 개요
-- 테스트 회의의 개요 한 줄
-- 둘째 줄
+VALID_MINUTES = """## 1. 일정 [00:00:10]
 
-## 주요 논의
-- 일정 논의 [00:00:10]
+| 구분 | 세부 정책 |
+|---|---|
+| 배포 일정 | ✅ 다음 주 화요일에 배포한다 |
+| 배경 | 지난 배포에서 2건이 늦었다 |
 
-## 결정 사항
-- 다음 주 배포 [00:00:20]
+## 2. 예산 [00:00:20]
 
-## 액션아이템
+| 구분 | 세부 정책 |
+|---|---|
+| 추가 예산 | ⏳ 재무팀이 정한다 |
+| 금액 | ❓ 300만 원인지 다시 확인한다 |
+
+## 후속 할 일
+
+| 구분 | 내용 | 담당 | 기한 |
+|---|---|---|---|
+| 다른 부서 결정 | ⏳ 추가 예산 승인 | 재무팀 | ? |
+| 우리가 할 것 | 배포 준비 | ? | 다음 주 월요일 |
+| 다시 확인할 것 | ❓ 예산 금액 | ? | ? |
+"""
+
+# 체크리스트 형식(actions 템플릿 등)의 기본 reduce 응답
+VALID_CHECKLIST = """## 액션아이템
 - [ ] 배포 준비 · 담당: ? · 기한: ? [00:00:30]
-
-## 미결·후속 논의
-- 없음
-
-## 참석자
--
 """
 
 
@@ -164,7 +172,8 @@ def _default_chat(stage: str | None, body: dict) -> str:
     if stage == "map":
         return "- 요점 [00:00:10]"
     if stage == "reduce":
-        return VALID_MINUTES
+        system = body["messages"][0]["content"]
+        return VALID_MINUTES if "후속 할 일" in system else VALID_CHECKLIST
     return "응답"
 
 
