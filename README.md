@@ -111,3 +111,7 @@ git config core.hooksPath .githooks             # 커밋할 때 위 검사를 �
 ```
 
 설계 문서: [specs/001-local-transcribe-refine/](specs/001-local-transcribe-refine/) (spec, plan, research, tasks, quickstart).
+
+## 라이선스
+
+MIT. [LICENSE](LICENSE)를 본다.
