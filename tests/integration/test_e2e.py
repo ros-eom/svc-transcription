@@ -12,15 +12,25 @@ import shutil
 import signal
 import subprocess
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from svc_transcription import refine as rf
+from svc_transcription.audio import probe
 from svc_transcription.documents import read_doc, validate_frontmatter
 from tests.integration.conftest import ST, jobs, last_json, run_st
 
 pytestmark = pytest.mark.gateway
-PFX = "2026-11-08 1030"
+KST = timezone(timedelta(hours=9))
+
+
+def _expected_start(path) -> datetime:
+    """녹음 시작 시각 보정 규칙: creation_time(종료 시각) - 길이, 초 반올림, KST."""
+    info = probe(path)
+    end = datetime.fromisoformat(info.creation_time.replace("Z", "+00:00"))
+    start = end - timedelta(seconds=info.duration)
+    return (start + timedelta(microseconds=500_000)).replace(microsecond=0).astimezone(KST)
 
 
 def _remote_peers(pid: int) -> list[str]:
@@ -48,17 +58,19 @@ def _is_loopback(peer: str) -> bool:
 def test_short_transcribe_and_minutes_in_one_command(real_env, short_audio):
     src = real_env["tmp"] / "short.m4a"
     shutil.copy(short_audio, src)
+    start = _expected_start(src)
+    pfx = start.strftime("%Y-%m-%d %H%M")
     p = run_st(real_env, "transcribe", src, "--refine", "minutes", "--json")
     assert p.returncode == 0, p.stderr[-2000:]
     data = last_json(p)
-    d = real_env["docs"] / "회의" / f"{PFX} short"
-    tdoc = d / f"{PFX} short 전사.md"
-    mdoc = d / f"{PFX} short 회의록.md"
-    assert data["doc"] == f"회의/{PFX} short/{PFX} short 전사.md"
+    d = real_env["docs"] / "회의" / f"{pfx} short"
+    tdoc = d / f"{pfx} short 전사.md"
+    mdoc = d / f"{pfx} short 회의록.md"
+    assert data["doc"] == f"회의/{pfx} short/{pfx} short 전사.md"
     fm, body = read_doc(tdoc)
     validate_frontmatter(fm)
     assert fm["title_source"] in ("model", "filename") and fm["title"]
-    assert fm["recorded_at"] == "2026-11-08T10:30:00+09:00"
+    assert fm["recorded_at"] == start.isoformat()
     times = [int(h) * 3600 + int(m) * 60 + int(s) for h, m, s in re.findall(r"^\[(\d\d):(\d\d):(\d\d)\]", body, re.M)]
     assert times and times == sorted(times) and times[-1] <= fm["duration_s"]
     mfm, mbody = read_doc(mdoc)
