@@ -13,7 +13,7 @@ st transcribe 녹음.m4a --refine minutes
 ## 필요한 것
 
 - macOS, [uv](https://docs.astral.sh/uv/), `brew install ffmpeg`
-- 실행 중인 로컬 AI 게이트웨이(svc-ai-gateway): `stt`(Whisper) 별칭과 `private`(로컬 Ollama) 별칭, 이 서비스용 클라이언트 키
+- 실행 중인 로컬 AI 게이트웨이([svc-ai-gateway](https://github.com/ros-eom/svc-ai-gateway)): `stt`(Whisper) 별칭과 `private`(로컬 Ollama) 별칭, 이 서비스용 클라이언트 키
 
 ## 설치
 
